@@ -737,7 +737,7 @@ h2 {
   font-size: clamp(18px, 1.6vw, 22px);
   font-weight: 520;
   line-height: 1.18;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   white-space: normal;
   word-break: keep-all;
 }
