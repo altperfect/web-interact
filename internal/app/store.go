@@ -122,6 +122,11 @@ ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS response_body TEXT NOT NU
 
 CREATE INDEX IF NOT EXISTS captured_requests_webhook_created_idx ON captured_requests(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS captured_requests_created_idx ON captured_requests(created_at);
+
+UPDATE webhooks w
+SET updated_at = r.last_activity
+FROM (SELECT webhook_id, max(created_at) AS last_activity FROM captured_requests GROUP BY webhook_id) r
+WHERE w.id = r.webhook_id AND w.updated_at < r.last_activity;
 `
 	_, err := s.db.ExecContext(ctx, schema)
 	return err
@@ -129,6 +134,10 @@ CREATE INDEX IF NOT EXISTS captured_requests_created_idx ON captured_requests(cr
 
 func (s *Store) Cleanup(ctx context.Context, retentionDays int) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM captured_requests WHERE created_at < now() - ($1::int * interval '1 day')`, retentionDays)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM webhooks WHERE updated_at < now() - ($1::int * interval '1 day')`, retentionDays)
 	return err
 }
 
@@ -530,6 +539,10 @@ func (s *Store) CreateRequest(ctx context.Context, input RequestInput) (Captured
 	}
 	var request CapturedRequest
 	err = s.db.QueryRowContext(ctx, `
+WITH activity AS (
+	UPDATE webhooks SET updated_at = GREATEST(updated_at, now())
+	WHERE id = $1
+)
 INSERT INTO captured_requests (
 	webhook_id,
 	public_id,
