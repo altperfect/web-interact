@@ -30,6 +30,7 @@ func TestBuildTelegramRequestMessagesIncludesDetailLink(t *testing.T) {
 		},
 		"webhooks.altperfect.com",
 		detailURL,
+		nil,
 	)
 
 	if len(messages) != 1 {

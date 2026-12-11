@@ -392,6 +392,15 @@ h2 {
   font-weight: 520;
 }
 
+/* Centre the label on the cap band instead of on the font's line box. The app
+   ships no vendSans file, so the face is whatever the OS provides and its
+   ascent/descent split decides where glyphs land inside the 36px row; trimming
+   to cap/alphabetic edges makes the text sit the same distance from the top
+   and the bottom of its hover highlight on every platform. */
+.action-menu button > .menu-label {
+  text-box: trim-both cap alphabetic;
+}
+
 .selector-menu {
   max-height: 360px;
   overflow: auto;
@@ -687,7 +696,9 @@ h2 {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 18px;
+  /* Matches .client-block's padding-left: the actions stand the same
+     distance from the divider as the location text behind it. */
+  gap: 20px;
   padding-bottom: 8px;
 }
 
@@ -696,6 +707,9 @@ h2 {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  /* Absorbs the free space so the target line ends where the controls
+     begin, instead of the controls following the path length around. */
+  flex: 1 1 auto;
 }
 
 .detail-actions {
@@ -735,20 +749,26 @@ h2 {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  flex: 1 1 auto;
 }
 
 .detail-target-line {
   display: flex;
   align-items: baseline;
-  flex: 0 1 auto;
+  /* Grows into the space the shrink-to-fit box used to leave behind, so
+     the toggle is pushed against the action group instead of trailing
+     the text. */
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
 }
 
 .detail-target-line.is-truncated {
-  -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent 100%);
-  mask-image: linear-gradient(90deg, #000 82%, transparent 100%);
+  /* Bounded in px, not a percentage: the line now ends at the controls, so
+     an 18% zone would swallow the whole query on a narrow panel. */
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - clamp(28px, 8%, 88px)), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 calc(100% - clamp(28px, 8%, 88px)), transparent 100%);
 }
 
 .detail-target-path {
@@ -769,6 +789,9 @@ h2 {
 }
 
 .detail-target-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex: 0 0 auto;
   padding: 0;
   border: 0;
@@ -780,6 +803,29 @@ h2 {
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
   cursor: pointer;
+}
+
+/* The label never changes, so the control never resizes or slides on click;
+   the caret carries the state instead of a second word. */
+.detail-target-toggle-text {
+  white-space: nowrap;
+}
+
+.detail-target-toggle-caret {
+  width: 9px;
+  height: 6px;
+  flex: 0 0 auto;
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.detail-target-toggle[aria-expanded='true'] .detail-target-toggle-caret {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-target-toggle-caret {
+    transition: none;
+  }
 }
 
 .detail-target-toggle:hover,
@@ -1514,6 +1560,11 @@ h2 {
   font-weight: 520;
 }
 
+/* A head with no overline above it: the 3px only exists to separate the two. */
+.modal-head > h2 {
+  margin-top: 0;
+}
+
 .telegram-form {
   display: grid;
   gap: 18px;
@@ -1636,6 +1687,37 @@ h2 {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Consequence copy in a destructive dialog, between the title and the actions. */
+.confirm-copy {
+  margin: 0 0 20px;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.modal-actions .danger-solid {
+  border-color: transparent;
+  background: var(--danger);
+  color: #fff;
+}
+
+.modal-actions .danger-solid:hover:not(:disabled),
+.modal-actions .danger-solid:focus-visible:not(:disabled) {
+  border-color: transparent;
+  background: #87302a;
+}
+
+.modal-actions .danger-solid:disabled {
+  opacity: 0.65;
+}
+
+/* Modal action rows take the app-wide soft focus ring instead of the browser
+   default, which reads as a heavy border on a 7px-radius button. */
+.modal-actions button:focus-visible {
+  outline: 2px solid rgba(52, 52, 48, 0.32);
+  outline-offset: 2px;
 }
 
 .primary-action {
@@ -1931,7 +2013,7 @@ button:disabled {
   }
 
   .detail-target {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px 10px;
   }
 

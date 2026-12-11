@@ -24,13 +24,14 @@ import (
 type App struct {
 	cfg   Config
 	store *Store
+	geo   *geoResolver
 }
 
 const maxWebhookNameRunes = 80
 const maxRequestNoteRunes = 200
 
 func New(cfg Config, store *Store) *App {
-	return &App{cfg: cfg, store: store}
+	return &App{cfg: cfg, store: store, geo: newGeoResolver(fetchGeoBody)}
 }
 
 func (a *App) RunCleanup(ctx context.Context) {
@@ -216,6 +217,12 @@ func (a *App) handleOwnerAPI(w http.ResponseWriter, r *http.Request, parts []str
 			writeJSON(w, http.StatusCreated, map[string]any{
 				"webhook": a.ownerWebhookResponse(r, webhook),
 			})
+		case http.MethodDelete:
+			if _, err := a.store.DeleteAllWebhooks(r.Context(), owner.ID); err != nil {
+				writeError(w, http.StatusInternalServerError, "could not delete webhooks")
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}

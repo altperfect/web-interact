@@ -30,6 +30,7 @@
       @open-rename-modal="openRenameModal"
       @set-share-enabled="setShareEnabled"
       @delete-webhook="deleteWebhook"
+      @delete-all-webhooks="openDeleteAllModal"
       @toggle-selector="toggleSelector"
       @select-webhook="selectWebhookFromMenu"
       @open-search-modal="openSearchModal"
@@ -92,9 +93,14 @@
                 class="detail-target-toggle"
                 type="button"
                 :aria-expanded="targetExpanded"
+                :aria-label="targetExpanded ? 'Hide full request' : 'Show full request'"
+                :title="targetExpanded ? 'Hide full request' : 'Show full request'"
                 @click="targetExpanded = !targetExpanded"
               >
-                {{ targetExpanded ? 'Hide' : `${targetView.queryLength} chars, show full` }}
+                <span class="detail-target-toggle-text">{{ targetView.queryLength }} chars</span>
+                <svg class="detail-target-toggle-caret" viewBox="0 0 10 6" aria-hidden="true" focusable="false">
+                  <path d="M1 1.25 5 4.75 9 1.25" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </button>
             </div>
           </div>
@@ -372,6 +378,14 @@
       @save="saveTelegramSettings"
       @test="testTelegramSettings"
     />
+
+    <DeleteAllWebhooksModal
+      v-if="deleteAllModalOpen"
+      :count="webhooks.length"
+      :saving="deleteAllSaving"
+      @close="closeDeleteAllModal"
+      @confirm="deleteAllWebhooks"
+    />
   </div>
 </template>
 
@@ -392,6 +406,7 @@ import RenameWebhookModal from '../components/modals/RenameWebhookModal.vue'
 import RequestNoteModal from '../components/modals/RequestNoteModal.vue'
 import ResponseSettingsModal from '../components/modals/ResponseSettingsModal.vue'
 import TelegramSettingsModal from '../components/modals/TelegramSettingsModal.vue'
+import DeleteAllWebhooksModal from '../components/modals/DeleteAllWebhooksModal.vue'
 import NoteTooltip from '../components/ui/NoteTooltip.vue'
 import { useBodyViewer } from '../composables/useBodyViewer'
 import { useClipboard } from '../composables/useClipboard'
@@ -484,6 +499,8 @@ const requestNoteSaving = ref(false)
 const responseModalOpen = ref(false)
 const responseForm = ref({ body: '', contentType: '', statusCode: 200, location: '', headers: [] })
 const responseSaving = ref(false)
+const deleteAllModalOpen = ref(false)
+const deleteAllSaving = ref(false)
 const telegramModalOpen = ref(false)
 const telegramSettingsLoaded = ref(false)
 const telegramSettings = ref({ ...emptyTelegramSettings })
@@ -749,6 +766,40 @@ async function deleteWebhook() {
     error.value = err.message
   } finally {
     busy.value = false
+  }
+}
+
+function openDeleteAllModal() {
+  if (!selectedWebhook.value || shareMode) return
+  closeMenus()
+  error.value = ''
+  deleteAllModalOpen.value = true
+}
+
+function closeDeleteAllModal() {
+  if (deleteAllSaving.value) return
+  deleteAllModalOpen.value = false
+}
+
+async function deleteAllWebhooks() {
+  if (shareMode || deleteAllSaving.value) return
+  deleteAllSaving.value = true
+  error.value = ''
+  try {
+    await webhookApi.deleteAllWebhooks(session.value)
+    deleteAllModalOpen.value = false
+    webhooks.value = []
+    setSelectedSlug('')
+    requests.value = []
+    selectedRequest.value = null
+    // The console is useless without a webhook and reloads would create one
+    // anyway, so end the reset in the same state a fresh load starts from.
+    await createWebhook(true)
+    showNotice('All webhooks deleted')
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    deleteAllSaving.value = false
   }
 }
 

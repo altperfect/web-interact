@@ -40,7 +40,7 @@ func (a *App) notifyTelegramAsync(webhook Webhook, request CapturedRequest, host
 			return
 		}
 
-		messages := buildTelegramRequestMessages(webhook, request, host, detailURL)
+		messages := buildTelegramRequestMessages(webhook, request, host, detailURL, a.clientLocation(ctx, request.RemoteIP))
 		for _, message := range messages {
 			if err := sendTelegramMessage(settings, message); err != nil {
 				logNotificationError("send telegram notification", err)
@@ -156,22 +156,11 @@ func telegramProxyURL(settings TelegramSettings) (*url.URL, error) {
 	return proxyURL, nil
 }
 
-func buildTelegramRequestMessages(webhook Webhook, request CapturedRequest, host string, detailURL string) []string {
+func buildTelegramRequestMessages(webhook Webhook, request CapturedRequest, host string, detailURL string, loc *ClientLocation) []string {
 	rawRequest := sanitizeTelegramCodeBlock(formatHTTPNotificationRequest(request, host))
 	chunks := splitMessageRunes(rawRequest, telegramMessageLimit)
-	if len(chunks) == 0 {
-		chunks = []string{""}
-	}
 
-	meta := fmt.Sprintf(
-		"IP: %s\nRequest time: %s\nWebhook: %s",
-		request.RemoteIP,
-		formatTelegramTime(request.CreatedAt),
-		webhook.Slug,
-	)
-	if link := telegramMarkdownLink("View here", detailURL); link != "" {
-		meta += "\n" + link
-	}
+	meta := telegramMetaLines(webhook, request, loc, detailURL)
 
 	messages := make([]string, 0, len(chunks))
 	for i, chunk := range chunks {
@@ -188,6 +177,39 @@ func buildTelegramRequestMessages(webhook Webhook, request CapturedRequest, host
 		messages = append(messages, prefix+"```http\n"+chunk+"\n```")
 	}
 	return messages
+}
+
+// telegramMetaLines builds the lines above the request. The caller's location is
+// optional: without it the template is exactly what it was before geolocation.
+func telegramMetaLines(webhook Webhook, request CapturedRequest, loc *ClientLocation, detailURL string) string {
+	lines := []string{"IP: " + telegramEscapeMarkdown(request.RemoteIP)}
+	if loc != nil {
+		for _, line := range loc.Lines() {
+			lines = append(lines, telegramEscapeMarkdown(line))
+		}
+	}
+	lines = append(lines,
+		"Request time: "+formatTelegramTime(request.CreatedAt),
+		"Webhook: "+telegramEscapeMarkdown(webhook.Slug),
+	)
+	if link := telegramMarkdownLink("View here", detailURL); link != "" {
+		lines = append(lines, link)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// telegramEscapeMarkdown escapes the characters the legacy Markdown parse mode
+// treats as formatting, so provider-supplied text cannot break the message.
+func telegramEscapeMarkdown(value string) string {
+	replacer := strings.NewReplacer(
+		`\`, `\\`,
+		`_`, `\_`,
+		`*`, `\*`,
+		"`", "\\`",
+		`[`, `\[`,
+		`]`, `\]`,
+	)
+	return replacer.Replace(value)
 }
 
 func telegramMarkdownLink(label string, targetURL string) string {

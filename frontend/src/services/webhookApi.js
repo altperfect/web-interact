@@ -22,6 +22,13 @@ export function deleteWebhook(slug, session) {
   })
 }
 
+export function deleteAllWebhooks(session) {
+  return api('/api/webhooks', {
+    method: 'DELETE',
+    headers: csrfHeaders(session)
+  })
+}
+
 export function setShareEnabled(slug, enabled, session) {
   return api(`/api/webhooks/${slug}/share`, {
     method: 'PATCH',

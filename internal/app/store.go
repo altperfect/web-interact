@@ -325,6 +325,17 @@ func (s *Store) DeleteWebhook(ctx context.Context, ownerID int64, slug string) (
 	return affected > 0, nil
 }
 
+// DeleteAllWebhooks removes every webhook of one owner and reports how many
+// were removed. Captured requests follow through the foreign key cascade, and
+// other owners are untouched; deleting nothing is not an error.
+func (s *Store) DeleteAllWebhooks(ctx context.Context, ownerID int64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM webhooks WHERE owner_id = $1`, ownerID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (s *Store) SetWebhookName(ctx context.Context, ownerID int64, slug string, name string) (Webhook, error) {
 	var webhook Webhook
 	err := s.db.QueryRowContext(ctx, `

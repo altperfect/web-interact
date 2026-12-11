@@ -38,28 +38,28 @@
             <div v-if="actionMenuOpen" class="popover action-menu" @click.stop>
               <button type="button" @click="$emit('toggle-auto-switch')">
                 <RotateCw :size="15" :stroke-width="1.8" aria-hidden="true" />
-                {{ selectedAutoSwitch ? 'Auto-switch enabled' : 'Auto-switch disabled' }}
+                <span class="menu-label">{{ selectedAutoSwitch ? 'Auto-switch enabled' : 'Auto-switch disabled' }}</span>
               </button>
               <button type="button" @click="$emit('toggle-sound-notifications')">
                 <Volume2 v-if="selectedSoundEnabled" :size="15" :stroke-width="1.8" aria-hidden="true" />
                 <VolumeX v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
-                {{ selectedSoundEnabled ? 'Sound enabled' : 'Sound disabled' }}
+                <span class="menu-label">{{ selectedSoundEnabled ? 'Sound enabled' : 'Sound disabled' }}</span>
               </button>
               <button type="button" @click="$emit('toggle-webhook-telegram')">
                 <Send :size="15" :stroke-width="1.8" aria-hidden="true" />
-                {{ selectedWebhook.telegramEnabled ? 'Telegram enabled' : 'Telegram disabled' }}
+                <span class="menu-label">{{ selectedWebhook.telegramEnabled ? 'Telegram enabled' : 'Telegram disabled' }}</span>
               </button>
               <button type="button" @click="$emit('open-response-modal')">
                 <Settings2 :size="15" :stroke-width="1.8" aria-hidden="true" />
-                Response settings
+                <span class="menu-label">Response settings</span>
               </button>
               <button type="button" @click="$emit('open-rename-modal')">
                 <Pencil :size="15" :stroke-width="1.8" aria-hidden="true" />
-                Rename webhook
+                <span class="menu-label">Rename webhook</span>
               </button>
               <button type="button" @click="$emit('set-share-enabled', !selectedWebhook.shareEnabled)">
                 <Share2 :size="15" :stroke-width="1.8" aria-hidden="true" />
-                {{ selectedWebhook.shareEnabled ? 'Disable guest access' : 'Enable guest access' }}
+                <span class="menu-label">{{ selectedWebhook.shareEnabled ? 'Disable guest access' : 'Enable guest access' }}</span>
               </button>
               <button
                 v-if="selectedWebhook.shareEnabled && selectedWebhook.shareUrl"
@@ -70,11 +70,15 @@
                   <Check v-if="copiedTarget === 'share'" key="menu-share-check" :size="15" :stroke-width="1.9" aria-hidden="true" />
                   <Link2 v-else key="menu-share-link" :size="15" :stroke-width="1.8" aria-hidden="true" />
                 </Transition>
-                Copy share link
+                <span class="menu-label">Copy share link</span>
               </button>
               <button class="menu-danger" type="button" @click="$emit('delete-webhook')">
                 <Trash2 :size="15" :stroke-width="1.8" aria-hidden="true" />
-                Delete webhook
+                <span class="menu-label">Delete webhook</span>
+              </button>
+              <button class="menu-danger" type="button" @click="$emit('delete-all-webhooks')">
+                <Trash2 :size="15" :stroke-width="1.8" aria-hidden="true" />
+                <span class="menu-label">Delete all webhooks</span>
               </button>
             </div>
           </div>
@@ -269,6 +273,7 @@ defineEmits([
   'open-rename-modal',
   'set-share-enabled',
   'delete-webhook',
+  'delete-all-webhooks',
   'toggle-selector',
   'select-webhook',
   'open-search-modal',
