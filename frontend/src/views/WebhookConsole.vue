@@ -131,6 +131,38 @@
               <Trash2 :size="15" :stroke-width="1.85" aria-hidden="true" />
             </button>
           </div>
+          <div v-if="clientInfo" class="client-block">
+            <div class="client-row">
+              <span class="client-row-label">Location</span>
+              <span class="client-location">
+                <span v-if="clientInfo.flag" class="client-flag" :title="clientInfo.country">{{ clientInfo.flag }}</span>
+                <span>{{ clientLocation }}</span>
+              </span>
+            </div>
+            <div v-if="clientInfo.asn" class="client-row">
+              <span class="client-row-label">ASN</span>
+              <button
+                class="client-asn"
+                type="button"
+                aria-haspopup="dialog"
+                :aria-expanded="clientAsnOpen"
+                @click.stop="clientAsnOpen = !clientAsnOpen"
+                @keydown.escape.prevent="clientAsnOpen = false"
+              >
+                {{ clientInfo.asn }}
+              </button>
+            </div>
+            <div v-if="clientAsnOpen && clientInfo.asn" class="client-popover" role="dialog" @click.stop>
+              <div class="client-popover-row">
+                <span class="client-row-label">ASN</span>
+                <span class="client-popover-value client-popover-mono">{{ clientInfo.asn }}</span>
+              </div>
+              <div v-if="clientInfo.company" class="client-popover-row">
+                <span class="client-row-label">Company</span>
+                <span class="client-popover-value">{{ clientInfo.company }}</span>
+              </div>
+            </div>
+          </div>
         </header>
 
         <p class="request-origin">
@@ -382,6 +414,15 @@ import {
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
 import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
+import {
+  CLIENT_PROVIDERS,
+  isPrivateAddress,
+  localClientInfo,
+  locationLabel,
+  parseClientInfo,
+  readCachedClientInfo,
+  writeCachedClientInfo
+} from '../utils/clientInfo'
 import { loadStoredPrefs, loadStoredValue, saveStoredPrefs, saveStoredValue } from '../utils/storage'
 
 const autoSwitchStorageKey = 'webhook-auto-switch'
@@ -491,6 +532,68 @@ const targetView = computed(() => ({
 watch(() => selectedRequest.value?.id, () => {
   targetExpanded.value = false
 })
+
+const clientInfo = ref(null)
+const clientAsnOpen = ref(false)
+const clientLocation = computed(() => locationLabel(clientInfo.value))
+const clientLookups = new Map()
+
+function clientStorage() {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+async function fetchFromProvider(provider, ip) {
+  const response = await fetch(provider.url(ip), { headers: { accept: 'application/json' } })
+  if (!response.ok) return null
+  return parseClientInfo(await response.json())
+}
+
+async function fetchClientInfo(ip) {
+  for (const provider of CLIENT_PROVIDERS) {
+    const info = await fetchFromProvider(provider, ip).catch(() => null)
+    if (info) return info
+  }
+  return null
+}
+
+async function loadClientInfo(ip) {
+  clientInfo.value = null
+  clientAsnOpen.value = false
+  if (!ip) return
+
+  if (isPrivateAddress(ip)) {
+    clientInfo.value = localClientInfo()
+    return
+  }
+
+  const storage = clientStorage()
+  const cached = readCachedClientInfo(storage, ip)
+  if (cached) {
+    clientInfo.value = cached
+    return
+  }
+
+  let pending = clientLookups.get(ip)
+  if (!pending) {
+    pending = fetchClientInfo(ip).catch(() => null)
+    clientLookups.set(ip, pending)
+  }
+
+  const info = await pending
+  if (!info) {
+    clientLookups.delete(ip)
+    return
+  }
+
+  writeCachedClientInfo(storage, ip, info)
+  if (selectedRequest.value?.remoteIp === ip) clientInfo.value = info
+}
+
+watch(() => selectedRequest.value?.remoteIp, (ip) => loadClientInfo(ip))
 
 const targetQuery = ref(null)
 const targetTruncated = ref(false)
@@ -1362,6 +1465,7 @@ function toggleSelector() {
 function closeMenus() {
   actionMenuOpen.value = false
   selectorOpen.value = false
+  clientAsnOpen.value = false
   hideRequestNoteTooltip()
 }
 
