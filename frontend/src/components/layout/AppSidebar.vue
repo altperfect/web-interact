@@ -8,7 +8,7 @@
       <div v-if="!shareMode" class="brand-actions">
         <button class="new-button" type="button" :disabled="busy" @click.stop="$emit('create-webhook')">
           <Plus :size="15" :stroke-width="1.8" aria-hidden="true" />
-          New
+          <span class="button-label">New</span>
         </button>
         <button class="icon-button telegram-settings-trigger" type="button" title="Telegram settings" @click.stop="$emit('open-telegram-modal')">
           <Send :size="15" :stroke-width="1.8" aria-hidden="true" />

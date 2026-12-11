@@ -191,6 +191,14 @@ h2 {
   color: #fff;
 }
 
+/* Cap-band centring, same as the action menu and the toggle rows: a button's
+   label otherwise rides an 18.85px line box whose glyph placement follows
+   whatever face the OS supplies, so the air above and below differs per
+   platform. Wrap the label in this span to opt a button in. */
+.button-label {
+  text-box: trim-both cap alphabetic;
+}
+
 .new-button:hover,
 .small-action:hover,
 .empty-panel button:hover,
@@ -1667,10 +1675,18 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 21px;
   color: var(--muted);
   cursor: pointer;
   font-size: 13px;
   font-weight: 540;
+}
+
+/* Same cap-band centring as the action menu: without it the label rides on the
+   font's line box, and the face's ascent/descent split (whatever the OS ships)
+   decides how much air the text gets above versus below the row. */
+.toggle-field > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .toggle-field input {

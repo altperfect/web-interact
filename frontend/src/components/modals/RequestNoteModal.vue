@@ -21,7 +21,7 @@
 
         <div class="modal-actions">
           <button class="small-action primary-action" type="submit" :disabled="saving">
-            Save note
+            <span class="button-label">Save note</span>
           </button>
         </div>
       </form>
