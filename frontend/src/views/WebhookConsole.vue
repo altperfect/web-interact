@@ -79,7 +79,7 @@
           <div class="detail-title">
             <span class="detail-method">{{ selectedRequest.method }}</span>
             <div class="detail-target">
-              <div class="detail-target-line" :title="selectedRequest.target">
+              <div ref="targetLine" class="detail-target-line" :class="{ 'is-truncated': targetTruncated }" :title="selectedRequest.target">
                 <span class="detail-target-path">{{ targetView.path }}</span>
                 <span v-if="targetView.queryLength" class="detail-target-query">?{{ targetView.query }}</span>
               </div>
@@ -340,7 +340,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Check,
   ChevronDown,
@@ -486,6 +486,32 @@ const targetView = computed(() => ({
 
 watch(() => selectedRequest.value?.id, () => {
   targetExpanded.value = false
+})
+
+const targetLine = ref(null)
+const targetTruncated = ref(false)
+let targetLineObserver = null
+
+function measureTargetLine() {
+  const element = targetLine.value
+  targetTruncated.value = Boolean(element && element.scrollWidth > element.clientWidth)
+}
+
+watch(targetView, async () => {
+  await nextTick()
+  measureTargetLine()
+})
+
+onMounted(() => {
+  measureTargetLine()
+  if (typeof ResizeObserver === 'undefined' || !targetLine.value) return
+  targetLineObserver = new ResizeObserver(measureTargetLine)
+  targetLineObserver.observe(targetLine.value)
+})
+
+onBeforeUnmount(() => {
+  targetLineObserver?.disconnect()
+  targetLineObserver = null
 })
 
 

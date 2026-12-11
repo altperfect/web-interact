@@ -746,6 +746,11 @@ h2 {
   white-space: nowrap;
 }
 
+.detail-target-line.is-truncated {
+  -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 82%, transparent 100%);
+}
+
 .detail-target-path {
   flex: 0 0 auto;
   font-size: clamp(18px, 1.6vw, 22px);
@@ -758,7 +763,6 @@ h2 {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
   color: var(--subtle);
