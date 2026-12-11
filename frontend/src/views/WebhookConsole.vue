@@ -79,9 +79,13 @@
           <div class="detail-title">
             <span class="detail-method">{{ selectedRequest.method }}</span>
             <div class="detail-target">
-              <div ref="targetLine" class="detail-target-line" :class="{ 'is-truncated': targetTruncated }" :title="selectedRequest.target">
+              <div class="detail-target-line" :class="{ 'is-truncated': targetTruncated }" :title="selectedRequest.target">
                 <span class="detail-target-path">{{ targetView.path }}</span>
-                <span v-if="targetView.queryLength" class="detail-target-query">?{{ targetView.query }}</span>
+                <span
+                  v-if="targetView.queryLength"
+                  ref="targetQuery"
+                  class="detail-target-query"
+                >?{{ targetView.query }}</span>
               </div>
               <button
                 v-if="queryDescription.kind !== 'empty'"
@@ -488,30 +492,30 @@ watch(() => selectedRequest.value?.id, () => {
   targetExpanded.value = false
 })
 
-const targetLine = ref(null)
+const targetQuery = ref(null)
 const targetTruncated = ref(false)
-let targetLineObserver = null
+let targetQueryObserver = null
 
-function measureTargetLine() {
-  const element = targetLine.value
+function measureTargetQuery() {
+  const element = targetQuery.value
   targetTruncated.value = Boolean(element && element.scrollWidth > element.clientWidth)
 }
 
 watch(targetView, async () => {
   await nextTick()
-  measureTargetLine()
+  measureTargetQuery()
 })
 
 onMounted(() => {
-  measureTargetLine()
-  if (typeof ResizeObserver === 'undefined' || !targetLine.value) return
-  targetLineObserver = new ResizeObserver(measureTargetLine)
-  targetLineObserver.observe(targetLine.value)
+  measureTargetQuery()
+  if (typeof ResizeObserver === 'undefined' || !targetQuery.value) return
+  targetQueryObserver = new ResizeObserver(measureTargetQuery)
+  targetQueryObserver.observe(targetQuery.value)
 })
 
 onBeforeUnmount(() => {
-  targetLineObserver?.disconnect()
-  targetLineObserver = null
+  targetQueryObserver?.disconnect()
+  targetQueryObserver = null
 })
 
 
