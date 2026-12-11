@@ -344,7 +344,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Check,
   ChevronDown,
@@ -498,20 +498,21 @@ let targetQueryObserver = null
 
 function measureTargetQuery() {
   const element = targetQuery.value
-  targetTruncated.value = Boolean(element && element.scrollWidth > element.clientWidth)
+  if (!element || element.clientWidth === 0) return
+  targetTruncated.value = element.scrollWidth > element.clientWidth
 }
 
-watch(targetView, async () => {
-  await nextTick()
-  measureTargetQuery()
-})
-
-onMounted(() => {
-  measureTargetQuery()
-  if (typeof ResizeObserver === 'undefined' || !targetQuery.value) return
+function observeTargetQuery(element) {
+  targetQueryObserver?.disconnect()
+  targetQueryObserver = null
+  if (!element || typeof ResizeObserver === 'undefined') return
   targetQueryObserver = new ResizeObserver(measureTargetQuery)
-  targetQueryObserver.observe(targetQuery.value)
-})
+  targetQueryObserver.observe(element)
+  measureTargetQuery()
+}
+
+watch(targetQuery, (element) => observeTargetQuery(element), { flush: 'post' })
+watch(targetView, () => measureTargetQuery(), { flush: 'post' })
 
 onBeforeUnmount(() => {
   targetQueryObserver?.disconnect()
