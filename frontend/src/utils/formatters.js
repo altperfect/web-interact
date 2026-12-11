@@ -40,10 +40,6 @@ export function formatSearchResultTarget(result) {
   return rest === '' ? '/' : rest
 }
 
-export function formatBreakableUri(value) {
-  return (value || '').replace(/([/?&])/g, '$1\u200b')
-}
-
 export function formatReadableDate(value) {
   const parts = new Intl.DateTimeFormat(undefined, {
     day: 'numeric',

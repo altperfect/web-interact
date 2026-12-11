@@ -78,7 +78,19 @@
         <header class="detail-head">
           <div class="detail-title">
             <span class="detail-method">{{ selectedRequest.method }}</span>
-            <h2>{{ formatBreakableUri(selectedRequest.target) }}</h2>
+            <div class="detail-target">
+              <span class="detail-target-path" :title="selectedRequest.target">{{ targetView.path }}</span>
+              <span v-if="targetView.preview" class="detail-target-query">{{ targetView.preview }}</span>
+              <button
+                v-if="queryDescription.kind !== 'empty'"
+                class="detail-target-toggle"
+                type="button"
+                :aria-expanded="targetExpanded"
+                @click="targetExpanded = !targetExpanded"
+              >
+                {{ targetExpanded ? 'Hide' : `${targetView.queryLength} chars, show full` }}
+              </button>
+            </div>
           </div>
           <div class="detail-actions">
             <button class="small-action icon-only" type="button" title="Copy request link" @click="copy(selectedRequest.detailUrl, 'request-link')">
@@ -118,6 +130,47 @@
         <p class="request-origin">
           From IP <span>{{ selectedRequest.remoteIp }}</span> at <span>{{ formatReadableDate(selectedRequest.createdAt) }}</span>
         </p>
+
+        <div v-if="targetExpanded" class="target-breakdown">
+          <div class="section-label">Full request path</div>
+          <code class="target-full">{{ selectedRequest.target }}</code>
+          <div class="section-label target-param-label">Query</div>
+          <template v-if="queryDescription.kind === 'params'">
+            <template v-for="param in queryDescription.params" :key="param.key">
+              <div class="header-row target-param-row">
+                <span
+                  class="copyable-cell header-name-copy"
+                  role="button"
+                  tabindex="0"
+                  title="Copy parameter name"
+                  @click="copy(param.key, param.key)"
+                  @keydown.enter.prevent="copy(param.key, param.key)"
+                  @keydown.space.prevent="copy(param.key, param.key)"
+                >
+                  {{ param.key }}
+                </span>
+                <code
+                  class="copyable-cell header-value-copy"
+                  role="button"
+                  tabindex="0"
+                  title="Copy parameter value"
+                  @click="copy(param.value, param.key)"
+                  @keydown.enter.prevent="copy(param.value, param.key)"
+                  @keydown.space.prevent="copy(param.value, param.key)"
+                >
+                  {{ param.nested.length ? `${param.nested.length} parameters` : param.value }}
+                </code>
+              </div>
+              <div v-for="pair in param.nested" :key="`${param.key}-${pair.key}`" class="header-row target-param-row target-param-nested">
+                <span class="target-nested-name">{{ pair.key }}</span>
+                <code class="copyable-cell header-value-copy" role="button" tabindex="0" title="Copy parameter value" @click="copy(pair.value, pair.key)" @keydown.enter.prevent="copy(pair.value, pair.key)" @keydown.space.prevent="copy(pair.value, pair.key)">
+                  {{ pair.value }}
+                </code>
+              </div>
+            </template>
+          </template>
+          <code v-else class="target-raw">{{ queryDescription.query }}</code>
+        </div>
 
         <div class="headers-list">
           <div class="section-label">Headers</div>
@@ -309,7 +362,6 @@ import { useRequestNoteTooltip } from '../composables/useRequestNoteTooltip'
 import * as webhookApi from '../services/webhookApi'
 import {
   displayWebhookName,
-  formatBreakableUri,
   formatBytes,
   formatReadableDate,
   formatTime,
@@ -323,6 +375,7 @@ import {
   headerValueText
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
+import { describeQuery, parseRequestTarget, queryPreview } from '../utils/requestTarget'
 import { loadStoredPrefs, loadStoredValue, saveStoredPrefs, saveStoredValue } from '../utils/storage'
 
 const autoSwitchStorageKey = 'webhook-auto-switch'
@@ -357,6 +410,7 @@ const webhooks = ref([])
 const selectedSlug = ref('')
 const requests = ref([])
 const selectedRequest = ref(null)
+const targetExpanded = ref(false)
 const loading = ref(true)
 const loadingRequests = ref(false)
 const showingRequestSkeleton = ref(false)
@@ -419,6 +473,19 @@ const {
 } = useBodyViewer(selectedRequest)
 
 const selectedWebhook = computed(() => webhooks.value.find((hook) => hook.slug === selectedSlug.value) || null)
+
+const targetParts = computed(() => parseRequestTarget(selectedRequest.value?.target))
+const queryDescription = computed(() => describeQuery(targetParts.value.query))
+const targetView = computed(() => ({
+  path: targetParts.value.path,
+  queryLength: targetParts.value.queryLength,
+  preview: queryPreview(queryDescription.value)
+}))
+
+watch(selectedRequest, () => {
+  targetExpanded.value = false
+})
+
 
 const responseIsRedirect = computed(() => isRedirectStatus(responseForm.value.statusCode))
 
