@@ -79,8 +79,10 @@
           <div class="detail-title">
             <span class="detail-method">{{ selectedRequest.method }}</span>
             <div class="detail-target">
-              <span class="detail-target-path" :title="selectedRequest.target">{{ targetView.path }}</span>
-              <span v-if="targetView.preview" class="detail-target-query">{{ targetView.preview }}</span>
+              <div class="detail-target-line" :title="selectedRequest.target">
+                <span class="detail-target-path">{{ targetView.path }}</span>
+                <span v-if="targetView.queryLength" class="detail-target-query">?{{ targetView.query }}</span>
+              </div>
               <button
                 v-if="queryDescription.kind !== 'empty'"
                 class="detail-target-toggle"
@@ -375,7 +377,7 @@ import {
   headerValueText
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
-import { describeQuery, parseRequestTarget, queryPreview } from '../utils/requestTarget'
+import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
 import { loadStoredPrefs, loadStoredValue, saveStoredPrefs, saveStoredValue } from '../utils/storage'
 
 const autoSwitchStorageKey = 'webhook-auto-switch'
@@ -478,11 +480,11 @@ const targetParts = computed(() => parseRequestTarget(selectedRequest.value?.tar
 const queryDescription = computed(() => describeQuery(targetParts.value.query))
 const targetView = computed(() => ({
   path: targetParts.value.path,
-  queryLength: targetParts.value.queryLength,
-  preview: queryPreview(queryDescription.value)
+  query: targetParts.value.query,
+  queryLength: targetParts.value.queryLength
 }))
 
-watch(selectedRequest, () => {
+watch(() => selectedRequest.value?.id, () => {
   targetExpanded.value = false
 })
 

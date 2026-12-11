@@ -1,6 +1,4 @@
 const PAIR_SEPARATOR = /[;&]/
-const PREVIEW_KEYS = 3
-const PREVIEW_CHARS = 64
 
 export function parseRequestTarget(target) {
   const value = target || ''
@@ -35,15 +33,4 @@ export function describeQuery(rawQuery) {
     params.push({ key, value, size: value.length, nested: parsePairs(value) })
   }
   return { kind: 'params', params, query }
-}
-
-export function queryPreview(description, maxLength = PREVIEW_CHARS) {
-  if (description.kind === 'empty') return ''
-  if (description.kind === 'raw') {
-    const { query } = description
-    return query.length > maxLength ? `${query.slice(0, maxLength)}…` : query
-  }
-  const keys = description.params.flatMap((param) => (param.nested.length ? param.nested.map((pair) => pair.key) : [param.key]))
-  if (keys.length <= PREVIEW_KEYS) return keys.join(', ')
-  return `${keys.slice(0, PREVIEW_KEYS).join(', ')} +${keys.length - PREVIEW_KEYS}`
 }

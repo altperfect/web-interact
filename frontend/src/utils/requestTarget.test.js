@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { parseRequestTarget, describeQuery, queryPreview } from './requestTarget.js'
+import { parseRequestTarget, describeQuery } from './requestTarget.js'
 
 test('splits a path and query', () => {
   const target = parseRequestTarget('/at/hidden-parallax/collect?c=spid%3D1')
@@ -64,21 +64,7 @@ test('malformed percent escapes do not throw', () => {
   assert.equal(query.params.length, 2)
 })
 
-test('preview lists decoded keys', () => {
-  const preview = queryPreview(describeQuery('c=spid%3D1%3Bspsc%3D2'))
-  assert.equal(preview, 'spid, spsc')
-})
-
-test('preview truncates several parameters', () => {
-  const preview = queryPreview(describeQuery('a=1&b=2&c=3&d=4'))
-  assert.equal(preview, 'a, b, c +1')
-})
-
-test('preview falls back to the raw query head', () => {
-  const preview = queryPreview(describeQuery('justtext'), 6)
-  assert.equal(preview, 'justte…')
-})
-
-test('preview of an empty query is empty', () => {
-  assert.equal(queryPreview(describeQuery('')), '')
+test('a query made only of separators is raw', () => {
+  const query = describeQuery(';;&')
+  assert.equal(query.kind, 'raw')
 })

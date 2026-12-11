@@ -737,12 +737,17 @@ h2 {
   gap: 10px;
 }
 
-.detail-target-path {
+.detail-target-line {
+  display: flex;
+  align-items: baseline;
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.detail-target-path {
+  flex: 0 0 auto;
   font-size: clamp(18px, 1.6vw, 22px);
   font-weight: 520;
   line-height: 1.18;
@@ -750,12 +755,12 @@ h2 {
 }
 
 .detail-target-query {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--subtle);
 }
 
