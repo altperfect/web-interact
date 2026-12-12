@@ -142,6 +142,7 @@ ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS ttl INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS dns_queries_webhook_created_idx ON dns_queries(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS dns_queries_created_idx ON dns_queries(created_at);
 
+` + dnsResponseSchema + `
 UPDATE webhooks w
 SET updated_at = r.last_activity
 FROM (SELECT webhook_id, max(created_at) AS last_activity FROM captured_requests GROUP BY webhook_id) r

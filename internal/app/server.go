@@ -162,6 +162,8 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleSession(w, r)
 	case "webhooks":
 		a.handleOwnerAPI(w, r, parts[2:])
+	case "dns":
+		a.handleDNSRules(w, r)
 	case "share":
 		a.handleShareAPI(w, r, parts[2:])
 	default:
@@ -306,6 +308,8 @@ func (a *App) handleOwnerAPI(w http.ResponseWriter, r *http.Request, parts []str
 		a.handleOwnerInteractions(w, r, owner.ID, slug, parts[2:])
 	case "dns":
 		a.handleOwnerDNSQuery(w, r, owner.ID, slug, parts[2:])
+	case "dns-responses":
+		a.handleOwnerDNSResponses(w, r, owner.ID, slug)
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
