@@ -8,7 +8,7 @@ import (
 )
 
 func TestTelegramMetaUsesTheStandardLayout(t *testing.T) {
-	loc := &ClientLocation{City: "Moscow", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
+	loc := &ClientLocation{City: "Moscow", Country: "Russia", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
 	meta := telegramMetaLines(
 		protocolHTTP,
 		Webhook{Name: "Meteor login", Slug: "magnetic-meteor-ig"},
@@ -21,7 +21,8 @@ func TestTelegramMetaUsesTheStandardLayout(t *testing.T) {
 	want := strings.Join([]string{
 		"🌐 HTTP // Meteor login",
 		"📡 *IP*: 81.19.83.232",
-		"🏢 *ASN*: Rambler Internet Holding LLC (AS24638)",
+		"📍 *Location*: 🇷🇺 Moscow, Russia",
+		"🏢 *Org*: Rambler Internet Holding LLC (AS24638)",
 		"📆 *Time*: 12 Dec 2026 13:54:28",
 		"[View here](https://webhooks.altperfect.com/at/magnetic-meteor-ig/x)",
 	}, "\n")
@@ -69,10 +70,10 @@ func TestTelegramMetaOmitsLinesItHasNoValueFor(t *testing.T) {
 	}
 }
 
-func TestTelegramMetaRendersAnASNWithoutACompany(t *testing.T) {
+func TestTelegramMetaRendersAnOrgWithoutACompany(t *testing.T) {
 	loc := &ClientLocation{ASN: "AS9402"}
 	meta := telegramMetaLines(protocolHTTP, Webhook{Slug: "s"}, "1.2.3.4", time.Unix(0, 0), loc, "", "")
-	if !strings.Contains(meta, "🏢 *ASN*: AS9402\n") {
+	if !strings.Contains(meta, "🏢 *Org*: AS9402\n") {
 		t.Fatalf("meta = %q", meta)
 	}
 }
@@ -80,7 +81,7 @@ func TestTelegramMetaRendersAnASNWithoutACompany(t *testing.T) {
 func TestTelegramMetaEscapesProviderTextInsideBoldLabels(t *testing.T) {
 	loc := &ClientLocation{Company: "Rambler_Internet *Holding* [LLC]", ASN: "AS24638"}
 	meta := telegramMetaLines(protocolHTTP, Webhook{Slug: "s"}, "1.2.3.4", time.Unix(0, 0), loc, "", "")
-	if !strings.Contains(meta, `🏢 *ASN*: Rambler\_Internet \*Holding\* \[LLC\] (AS24638)`) {
+	if !strings.Contains(meta, `🏢 *Org*: Rambler\_Internet \*Holding\* \[LLC\] (AS24638)`) {
 		t.Fatalf("provider text must be escaped, labels must not be:\n%s", meta)
 	}
 }

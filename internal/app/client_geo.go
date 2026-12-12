@@ -25,16 +25,17 @@ const (
 // carries whatever the providers returned; every field is optional.
 type ClientLocation struct {
 	City        string
+	Country     string
 	CountryCode string
 	ASN         string
 	Company     string
 	Local       bool
 }
 
-// asnLine renders the network line as one value: "Example Company Inc.
+// orgLine renders the network line as one value: "Example Company Inc.
 // (AS9402)", or whichever half of it is known. The text is escaped here because
 // the notification appends it verbatim.
-func (l ClientLocation) asnLine() string {
+func (l ClientLocation) orgLine() string {
 	switch {
 	case l.Company != "" && l.ASN != "":
 		return telegramEscapeMarkdown(l.Company) + " (" + telegramEscapeMarkdown(l.ASN) + ")"
@@ -43,6 +44,46 @@ func (l ClientLocation) asnLine() string {
 	default:
 		return telegramEscapeMarkdown(l.Company)
 	}
+}
+
+// locationLine renders the caller's place as one value: country flag, city and
+// country name, dropping whichever part the provider did not supply. The country
+// code only feeds the flag, so a code without a name or a city says nothing and
+// the line disappears entirely.
+func (l ClientLocation) locationLine() string {
+	parts := make([]string, 0, 2)
+	if l.City != "" {
+		parts = append(parts, telegramEscapeMarkdown(l.City))
+	}
+	if l.Country != "" {
+		parts = append(parts, telegramEscapeMarkdown(l.Country))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	value := strings.Join(parts, ", ")
+	if flag := countryFlag(l.CountryCode); flag != "" {
+		value = flag + " " + value
+	}
+	return value
+}
+
+// countryFlag turns a two-letter ISO country code into the matching regional
+// indicators. Anything else yields no flag, so a malformed code never renders
+// as an unrelated country.
+func countryFlag(code string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if len(code) != 2 {
+		return ""
+	}
+	flag := make([]rune, 0, 2)
+	for _, r := range code {
+		if r < 'A' || r > 'Z' {
+			return ""
+		}
+		flag = append(flag, 0x1F1E6+(r-'A'))
+	}
+	return string(flag)
 }
 
 type geoFetcher func(ctx context.Context, rawURL string) ([]byte, error)
@@ -171,6 +212,7 @@ func parseIpwhoLocation(body []byte) (ClientLocation, error) {
 	}
 	loc := ClientLocation{
 		City:        cleanGeoField(payload.City),
+		Country:     cleanGeoField(payload.Country),
 		CountryCode: cleanGeoField(payload.CountryCode),
 		Company:     cleanGeoField(payload.Connection.Org),
 	}
@@ -182,15 +224,17 @@ func parseIpwhoLocation(body []byte) (ClientLocation, error) {
 
 func parseIpinfoLocation(body []byte) (ClientLocation, error) {
 	var payload struct {
-		City    string `json:"city"`
-		Country string `json:"country"`
-		Org     string `json:"org"`
+		City        string `json:"city"`
+		Country     string `json:"country"`
+		CountryName string `json:"country_name"`
+		Org         string `json:"org"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return ClientLocation{}, err
 	}
 	loc := ClientLocation{
 		City:        cleanGeoField(payload.City),
+		Country:     cleanGeoField(payload.CountryName),
 		CountryCode: cleanGeoField(payload.Country),
 	}
 	if asn, company := splitIpinfoOrg(payload.Org); asn != "" || company != "" {

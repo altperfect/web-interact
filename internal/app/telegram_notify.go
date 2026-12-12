@@ -208,8 +208,11 @@ func telegramMetaLines(protocol string, webhook Webhook, ip string, createdAt ti
 		lines = append(lines, "📡 *IP*: "+telegramEscapeMarkdown(ip))
 	}
 	if loc != nil {
-		if asn := loc.asnLine(); asn != "" {
-			lines = append(lines, "🏢 *ASN*: "+asn)
+		if location := loc.locationLine(); location != "" {
+			lines = append(lines, "📍 *Location*: "+location)
+		}
+		if org := loc.orgLine(); org != "" {
+			lines = append(lines, "🏢 *Org*: "+org)
 		}
 	}
 	if payload != "" {
