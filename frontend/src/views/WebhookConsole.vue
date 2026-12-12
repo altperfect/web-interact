@@ -583,9 +583,9 @@ function dnsToRequest(query) {
 }
 
 async function loadDNSInteractions(slug) {
-  if (shareMode || !dnsZone()) return []
+  // The server decides: a disabled capture answers 404 and we show HTTP only.
   try {
-    const data = await webhookApi.listDNSQueries(slug)
+    const data = await webhookApi.listDNSQueries(slug, { shareMode, shareToken })
     return (data.queries || []).map(dnsToRequest)
   } catch {
     return []
@@ -1304,7 +1304,7 @@ async function loadRequestDetail(requestId) {
   } catch {
     if (shareMode || !dnsZone()) return null
     try {
-      const data = await webhookApi.getDNSQuery(slug, requestId)
+      const data = await webhookApi.getDNSQuery(slug, requestId, { shareMode, shareToken })
       return data.query ? dnsToRequest(data.query) : null
     } catch {
       return null
