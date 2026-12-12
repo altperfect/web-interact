@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { dnsRailLabel } from './dns.js'
+import { dnsRailLabel, dnsAnswerText } from './dns.js'
 
 const SLUG = 'zenith-satellite-yq'
 const ZONE = 'oob.altperfect.com'

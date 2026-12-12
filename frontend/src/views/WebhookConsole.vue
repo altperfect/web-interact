@@ -490,8 +490,8 @@ import {
   headerValueText
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
-import { decodeDNSPayload, dnsRailLabel, splitDNSName } from '../utils/dns'
-import { hasNewInteraction } from '../utils/interactionFeed'
+import { decodeDNSPayload, dnsAnswerText, dnsRailLabel, splitDNSName } from '../utils/dns'
+import { hasNewInteraction, pickInitialInteraction } from '../utils/interactionFeed'
 import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
 import {
   CLIENT_PROVIDERS,
@@ -539,21 +539,7 @@ const kinds = ref({ http: true, dns: true })
 const selectedDns = computed(() => (selectedRequest.value?.protocol === 'dns' ? selectedRequest.value : null))
 const selectedDnsDecoded = computed(() => (selectedDns.value ? decodeDNSPayload(selectedDns.value.payloadLabel) : []))
 // The reply as a dig user reads it: what we answered, or why nothing came back.
-const dnsResponseText = computed(() => {
-  const query = selectedDns.value
-  if (!query) return ''
-  const lines = [';; QUESTION SECTION:', `;${query.qName}. IN ${query.qType}`]
-  if (!query.answer) {
-    lines.push('', ';; ANSWER SECTION:', ';; NOERROR, no records of this type')
-    return lines.join('\n')
-  }
-  const ttl = query.ttl ? `${query.ttl} ` : ''
-  lines.push('', ';; ANSWER SECTION:')
-  for (const record of query.answer.split('\n')) {
-    lines.push(`${query.qName}. ${ttl}IN ${record}`)
-  }
-  return lines.join('\n')
-})
+const dnsResponseText = computed(() => dnsAnswerText(selectedDns.value))
 const visibleRequests = computed(() => {
   const items = [
     ...(kinds.value.http ? requests.value : []),
@@ -1270,13 +1256,16 @@ function hasNewWebhookRequest(previous, next) {
 }
 
 async function selectInitialRequest(preferredId, previousNewestId = '') {
-  const newest = requests.value[0] || null
+  const { match, newest } = pickInitialInteraction({
+    requests: requests.value,
+    dnsQueries: dnsQueries.value,
+    preferredId
+  })
   if (previousNewestId && newest?.id && newest.id !== previousNewestId && selectedAutoSwitch.value) {
     selectedRequest.value = newest
     replaceRequestRoute(newest)
     return
   }
-  const match = preferredId ? requests.value.find((request) => request.id === preferredId) : null
   if (match) {
     selectedRequest.value = match
     replaceRequestRoute(match)
@@ -1303,7 +1292,7 @@ async function loadRequestDetail(requestId) {
     const data = await webhookApi.getRequest(slug, requestId, { shareMode, shareToken })
     return data.request || null
   } catch {
-    if (shareMode || !dnsZone()) return null
+    if (!dnsZone()) return null
     try {
       const data = await webhookApi.getDNSQuery(slug, requestId, { shareMode, shareToken })
       return data.query ? dnsToRequest(data.query) : null
