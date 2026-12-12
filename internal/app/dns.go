@@ -151,7 +151,10 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if !strings.HasSuffix(ev.QName, "."+ev.Channel+"."+a.cfg.DNSZone) {
+	// The channel owns its whole subtree, including the bare host itself: a
+	// query for <slug>.<zone> is as much an interaction as <label>.<slug>.<zone>.
+	own := ev.Channel + "." + a.cfg.DNSZone
+	if ev.QName != own && !strings.HasSuffix(ev.QName, "."+own) {
 		w.WriteHeader(http.StatusAccepted) // out of the channel's own subtree
 		return
 	}
