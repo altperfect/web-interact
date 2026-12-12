@@ -552,10 +552,60 @@ h2 {
     inset 0 -1px rgba(127, 146, 174, 0.06);
 }
 
+.rail-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Protocol filter: two quiet word toggles, both on by default. */
+.kind-filter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kind-toggle {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--subtle);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.kind-toggle:hover {
+  color: var(--muted);
+}
+
+.kind-toggle.active {
+  color: #2f3130;
+  background: rgba(52, 52, 48, 0.06);
+}
+
+.kind-toggle:focus-visible {
+  outline: 1px solid var(--line-strong);
+  outline-offset: 1px;
+}
+
 .request-method {
   color: #535a5b;
   font-size: 12px;
   font-weight: 540;
+}
+
+/* DNS rows read as protocol-first: the record type replaces the HTTP verb. */
+.request-method.is-dns {
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.request-path-suffix {
+  color: var(--subtle);
 }
 
 .request-time {
@@ -2046,4 +2096,69 @@ button:disabled {
     justify-content: flex-start;
     flex-wrap: wrap;
   }
+}
+
+/* DNS detail: question block, payload label and decodings. */
+.dns-question {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(52, 52, 48, 0.02);
+  color: #2f3130;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.dns-hint {
+  margin: 8px 0 0;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dns-payload-label {
+  margin: 0 0 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  color: #2f3130;
+  word-break: break-all;
+}
+
+.dns-decoded {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.dns-decoded li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.dns-encoding {
+  flex: 0 0 auto;
+  color: var(--subtle);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.dns-decoded code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.dns-note {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
 }

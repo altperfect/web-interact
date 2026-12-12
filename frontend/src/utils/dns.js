@@ -1,0 +1,91 @@
+// Helpers for DNS interactions in the console.
+//
+// DNS payloads are whatever the operator encoded into the leftmost label, so
+// the console offers a few decodings instead of guessing: hex, base32, base36
+// and base64url, each shown only when it yields printable ASCII.
+
+const PRINTABLE = /^[\x20-\x7e\n\t]+$/
+
+function printable(bytes) {
+  if (!bytes.length) return ''
+  let out = ''
+  for (const byte of bytes) {
+    if (byte === 0) return ''
+    out += String.fromCharCode(byte)
+  }
+  return PRINTABLE.test(out) ? out : ''
+}
+
+export function decodeDNSPayload(label) {
+  if (!label) return []
+  const out = []
+  const push = (encoding, value) => {
+    if (value && !out.some((item) => item.value === value)) out.push({ encoding, value })
+  }
+
+  if (/^[0-9a-f]+$/i.test(label) && label.length % 2 === 0) {
+    const bytes = []
+    for (let i = 0; i < label.length; i += 2) bytes.push(parseInt(label.slice(i, i + 2), 16))
+    push('hex', printable(bytes))
+  }
+
+  const base32Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  if (/^[a-z2-7]+$/i.test(label)) {
+    let bits = 0
+    let value = 0
+    const bytes = []
+    for (const char of label.toUpperCase()) {
+      const index = base32Alphabet.indexOf(char)
+      if (index < 0) { bytes.length = 0; break }
+      value = (value << 5) | index
+      bits += 5
+      if (bits >= 8) {
+        bytes.push((value >>> (bits - 8)) & 0xff)
+        bits -= 8
+      }
+    }
+    push('base32', printable(bytes))
+  }
+
+  if (/^[0-9a-z]+$/i.test(label)) {
+    let n = 0n
+    for (const char of label.toLowerCase()) {
+      n = n * 36n + BigInt(parseInt(char, 36))
+    }
+    const bytes = []
+    while (n > 0n) {
+      bytes.unshift(Number(n & 0xffn))
+      n >>= 8n
+    }
+    push('base36', printable(bytes))
+  }
+
+  if (/^[A-Za-z0-9_-]+$/.test(label) && label.length % 4 !== 1) {
+    try {
+      const padded = label.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(label.length / 4) * 4, '=')
+      const binary = atob(padded)
+      const bytes = Array.from(binary, (char) => char.charCodeAt(0))
+      push('base64url', printable(bytes))
+    } catch {
+      // not base64, ignore
+    }
+  }
+
+  return out
+}
+
+// splitDNSName splits a captured qname into the operator payload and the
+// channel suffix, so the list can emphasise the part that carries data.
+export function splitDNSName(qName, slug, zone) {
+  const name = (qName || '').replace(/\.$/, '')
+  const suffix = zone ? `.${slug}.${zone}` : ''
+  if (suffix && name.endsWith(suffix)) {
+    return { payload: name.slice(0, name.length - suffix.length), suffix, name }
+  }
+  const marker = `.${slug}.`
+  const index = marker ? name.indexOf(marker) : -1
+  if (index > 0) {
+    return { payload: name.slice(0, index), suffix: name.slice(index), name }
+  }
+  return { payload: name, suffix: '', name }
+}

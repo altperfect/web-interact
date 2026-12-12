@@ -6,7 +6,8 @@
       :selected-webhook="selectedWebhook"
       :selected-slug="selectedSlug"
       :webhooks="webhooks"
-      :requests="requests"
+      :requests="visibleRequests"
+      :kinds="kinds"
       :selected-request="selectedRequest"
       :loading="loading"
       :show-request-list-skeleton="showRequestListSkeleton"
@@ -39,6 +40,7 @@
       @show-note-tooltip="showRequestNoteTooltip"
       @position-note-tooltip="positionRequestNoteTooltip"
       @delete-request="deleteRequest"
+      @toggle-kind="toggleKind"
     />
 
     <main class="detail-pane">
@@ -73,6 +75,73 @@
           </div>
           <span class="skeleton-block skeleton-body-box"></span>
         </div>
+      </section>
+
+      <section v-else-if="selectedDns" :key="selectedDns.id" class="request-detail dns-detail" aria-label="DNS query details">
+        <header class="detail-head">
+          <div class="detail-title">
+            <span class="detail-method">{{ selectedDns.qType }}</span>
+            <div class="detail-target">
+              <div class="detail-target-line" :title="selectedDns.target">
+                <span class="detail-target-path">{{ selectedDns.payloadLabel }}</span>
+                <span class="detail-target-query">{{ selectedDns.zoneSuffix }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="detail-actions">
+            <button class="small-action icon-only" type="button" title="Copy query link" @click="copy(selectedDns.detailUrl, 'request-link')">
+              <ClipboardCopy :size="15" :stroke-width="1.85" aria-hidden="true" />
+            </button>
+            <button
+              v-if="!shareMode"
+              class="small-action icon-only"
+              type="button"
+              :title="selectedDns.note ? 'Edit query note' : 'Add query note'"
+              @click="openRequestNoteModal"
+            >
+              <StickyNote :size="15" :stroke-width="1.85" aria-hidden="true" />
+            </button>
+            <button
+              v-if="!shareMode"
+              class="small-action icon-only danger-action"
+              type="button"
+              title="Delete query"
+              :disabled="deletingRequestId === selectedDns.id"
+              @click="deleteRequest(selectedDns)"
+            >
+              <Trash2 :size="15" :stroke-width="1.85" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <p class="detail-origin">
+          From IP <span>{{ selectedDns.remoteIp }}</span> at <span>{{ formatReadableDate(selectedDns.createdAt) }}</span>
+        </p>
+
+        <section class="detail-section">
+          <h3>Question</h3>
+          <pre class="dns-question">;; QUESTION SECTION:
+;{{ selectedDns.qName }}. IN {{ selectedDns.qType }}</pre>
+          <p class="dns-hint">
+            Answered authoritatively by dnsoob with TTL 60. Only the question and the client are stored; the answer itself is not.
+          </p>
+        </section>
+
+        <section v-if="selectedDnsDecoded.length" class="detail-section">
+          <h3>Payload</h3>
+          <p class="dns-payload-label">{{ selectedDns.payloadLabel }}</p>
+          <ul class="dns-decoded">
+            <li v-for="item in selectedDnsDecoded" :key="item.encoding">
+              <span class="dns-encoding">{{ item.encoding }}</span>
+              <code>{{ item.value }}</code>
+            </li>
+          </ul>
+        </section>
+
+        <section v-if="selectedDns.note" class="detail-section">
+          <h3>Note</h3>
+          <p class="dns-note">{{ selectedDns.note }}</p>
+        </section>
       </section>
 
       <section v-else-if="selectedRequest" :key="selectedRequest.id" class="request-detail" aria-label="Request details">
@@ -428,6 +497,7 @@ import {
   headerValueText
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
+import { decodeDNSPayload, splitDNSName } from '../utils/dns'
 import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
 import {
   CLIENT_PROVIDERS,
@@ -471,6 +541,56 @@ const session = ref(null)
 const webhooks = ref([])
 const selectedSlug = ref('')
 const requests = ref([])
+const dnsQueries = ref([])
+const kinds = ref({ http: true, dns: true })
+const selectedDns = computed(() => (selectedRequest.value?.protocol === 'dns' ? selectedRequest.value : null))
+const selectedDnsDecoded = computed(() => (selectedDns.value ? decodeDNSPayload(selectedDns.value.payloadLabel) : []))
+const visibleRequests = computed(() => {
+  const items = [
+    ...(kinds.value.http ? requests.value : []),
+    ...(kinds.value.dns ? dnsQueries.value : [])
+  ]
+  return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+})
+
+function toggleKind(kind) {
+  if (!(kind in kinds.value)) return
+  kinds.value = { ...kinds.value, [kind]: !kinds.value[kind] }
+}
+
+function dnsZone() {
+  return session.value?.dnsZone || ''
+}
+
+function dnsToRequest(query) {
+  const slug = selectedWebhook.value?.slug || ''
+  const zone = dnsZone()
+  const { payload, suffix, name } = splitDNSName(query.qName, slug, zone)
+  return {
+    id: query.publicId,
+    protocol: 'dns',
+    method: query.qType,
+    qType: query.qType,
+    target: name,
+    qName: name,
+    payloadLabel: payload,
+    zoneSuffix: suffix,
+    remoteIp: query.remoteIp,
+    note: query.note,
+    createdAt: query.createdAt,
+    detailUrl: `${window.location.origin}/at/${slug}/${query.publicId}`
+  }
+}
+
+async function loadDNSInteractions(slug) {
+  if (shareMode || !dnsZone()) return []
+  try {
+    const data = await webhookApi.listDNSQueries(slug)
+    return (data.queries || []).map(dnsToRequest)
+  } catch {
+    return []
+  }
+}
 const selectedRequest = ref(null)
 const targetExpanded = ref(false)
 const loading = ref(true)
@@ -738,6 +858,7 @@ async function createWebhook(silent = false) {
     webhooks.value = [data.webhook, ...webhooks.value]
     setSelectedSlug(data.webhook.slug)
     requests.value = []
+    dnsQueries.value = []
     selectedRequest.value = null
     history.replaceState({}, '', ownerRootPath())
     if (!silentCreate) showNotice('Webhook created')
@@ -758,6 +879,7 @@ async function deleteWebhook() {
     webhooks.value = webhooks.value.filter((hook) => hook.slug !== selectedWebhook.value.slug)
     setSelectedSlug(webhooks.value[0]?.slug || '')
     requests.value = []
+    dnsQueries.value = []
     selectedRequest.value = null
     history.replaceState({}, '', ownerRootPath())
     if (selectedSlug.value) await loadRequests(undefined, { skeleton: true })
@@ -791,6 +913,7 @@ async function deleteAllWebhooks() {
     webhooks.value = []
     setSelectedSlug('')
     requests.value = []
+    dnsQueries.value = []
     selectedRequest.value = null
     // The console is useless without a webhook and reloads would create one
     // anyway, so end the reset in the same state a fresh load starts from.
@@ -957,6 +1080,7 @@ async function selectWebhook(slug) {
   setSelectedSlug(slug)
   selectedRequest.value = null
   requests.value = []
+  dnsQueries.value = []
   history.replaceState({}, '', shareMode ? shareWebhookPath(slug, shareToken) : ownerRootPath())
   await loadRequests(undefined, { skeleton: true })
 }
@@ -1069,6 +1193,7 @@ async function openSearchResult(result) {
   if (selectedSlug.value !== slug) {
     setSelectedSlug(slug)
     requests.value = []
+    dnsQueries.value = []
   }
   selectedRequest.value = request
   replaceRequestRoute(request)
@@ -1089,6 +1214,7 @@ async function loadRequests(preferredId = selectedRequest.value?.id, options = {
       queueRequestSound(slug, newRequestCount)
     }
     requests.value = data.requests
+    dnsQueries.value = await loadDNSInteractions(slug)
     updateSelectedWebhookCount()
     await selectInitialRequest(preferredId, previousNewestId)
   } catch (err) {
@@ -1176,7 +1302,13 @@ async function loadRequestDetail(requestId) {
     const data = await webhookApi.getRequest(slug, requestId, { shareMode, shareToken })
     return data.request || null
   } catch {
-    return null
+    if (shareMode || !dnsZone()) return null
+    try {
+      const data = await webhookApi.getDNSQuery(slug, requestId)
+      return data.query ? dnsToRequest(data.query) : null
+    } catch {
+      return null
+    }
   }
 }
 
@@ -1188,6 +1320,10 @@ function selectRequest(request) {
 
 async function deleteRequest(request = selectedRequest.value) {
   if (!selectedWebhook.value || !request || shareMode) return
+  if (request.protocol === 'dns') {
+    await deleteDNSInteraction(request)
+    return
+  }
   hideRequestNoteTooltip()
   const slug = selectedWebhook.value.slug
   const requestId = request.id
@@ -1217,6 +1353,27 @@ async function deleteRequest(request = selectedRequest.value) {
   }
 }
 
+async function deleteDNSInteraction(query) {
+  const slug = selectedWebhook.value?.slug
+  if (!slug || !query) return
+  deletingRequestId.value = query.id
+  error.value = ''
+  try {
+    await webhookApi.deleteDNSQuery(slug, query.id, session.value)
+    if (selectedWebhook.value?.slug !== slug) return
+    dnsQueries.value = dnsQueries.value.filter((item) => item.id !== query.id)
+    if (selectedRequest.value?.id === query.id) {
+      selectedRequest.value = null
+      history.replaceState({}, '', ownerRootPath())
+    }
+    showNotice('Query deleted')
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    if (deletingRequestId.value === query.id) deletingRequestId.value = ''
+  }
+}
+
 function openRequestNoteModal() {
   if (!selectedRequest.value || !selectedWebhook.value || shareMode) return
   requestNoteForm.value = { note: selectedRequest.value.note || '' }
@@ -1241,6 +1398,17 @@ async function saveRequestNote() {
   requestNoteSaving.value = true
   error.value = ''
   try {
+    if (selectedDns.value) {
+      const data = await webhookApi.updateDNSNote(slug, requestId, note, session.value)
+      if (selectedWebhook.value?.slug === slug && data.query) {
+        const updated = dnsToRequest(data.query)
+        dnsQueries.value = dnsQueries.value.map((item) => (item.id === updated.id ? updated : item))
+        if (selectedRequest.value?.id === updated.id) selectedRequest.value = updated
+      }
+      requestNoteModalOpen.value = false
+      showNotice(note ? 'Note saved' : 'Note removed')
+      return
+    }
     const data = await webhookApi.saveRequestNote(slug, requestId, note, session.value)
     if (selectedWebhook.value?.slug === slug) {
       updateRequestInState(data.request)
