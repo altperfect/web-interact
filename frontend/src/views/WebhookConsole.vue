@@ -843,6 +843,8 @@ async function loadShared() {
   webhooks.value = [data.webhook]
   setSelectedSlug(data.webhook.slug, { persist: false })
   requests.value = data.requests
+  // A guest sees both protocols, exactly like the owner does.
+  dnsQueries.value = await loadDNSInteractions(data.webhook.slug)
   await selectInitialRequest(initialRoute.requestId)
 }
 
