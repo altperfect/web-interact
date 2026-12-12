@@ -491,7 +491,7 @@ import {
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
 import { decodeDNSPayload, dnsAnswerText, dnsRailLabel, splitDNSName } from '../utils/dns'
-import { hasNewInteraction, pickInitialInteraction } from '../utils/interactionFeed'
+import { countNewInteractions, hasNewInteraction, pickInitialInteraction } from '../utils/interactionFeed'
 import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
 import {
   CLIENT_PROVIDERS,
@@ -1208,16 +1208,17 @@ async function loadRequests(preferredId = selectedRequest.value?.id, options = {
   loadingRequests.value = true
   if (options.skeleton) showingRequestSkeleton.value = true
   error.value = ''
-  const previousNewestId = requests.value[0]?.id || ''
+  const previousNewest = pickInitialInteraction({ requests: requests.value, dnsQueries: dnsQueries.value }).newest
+  const previousNewestId = previousNewest?.id || ''
   try {
     const slug = selectedWebhook.value.slug
     const data = await webhookApi.listRequests(slug, { shareMode, shareToken })
-    const newRequestCount = countNewRequests(data.requests, previousNewestId)
-    if (previousNewestId && newRequestCount > 0) {
-      queueRequestSound(slug, newRequestCount)
-    }
     requests.value = data.requests
     dnsQueries.value = await loadDNSInteractions(slug)
+    const newCount = countNewInteractions([...requests.value, ...dnsQueries.value], previousNewest?.createdAt)
+    if (newCount > 0) {
+      queueRequestSound(slug, newCount)
+    }
     await selectInitialRequest(preferredId, previousNewestId)
   } catch (err) {
     error.value = err.message
@@ -1513,12 +1514,6 @@ function flagWebhookHighlight(slug) {
 
 function clearWebhookHighlight(slug) {
   highlightedWebhookSlugs.value = highlightedWebhookSlugs.value.filter((item) => item !== slug)
-}
-
-function countNewRequests(nextRequests, previousNewestId) {
-  if (!previousNewestId || nextRequests.length === 0) return 0
-  const previousIndex = nextRequests.findIndex((request) => request.id === previousNewestId)
-  return previousIndex === -1 ? 1 : previousIndex
 }
 
 function queueRequestSound(slug, count = 1) {

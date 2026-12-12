@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { hasNewInteraction, pickInitialInteraction } from './interactionFeed.js'
+import { countNewInteractions, hasNewInteraction, pickInitialInteraction } from './interactionFeed.js'
 
 const at = (value) => ({ requestCount: 2, lastRequestAt: value })
 
@@ -36,8 +36,35 @@ test('a dns row can be the one a link points at', () => {
 })
 
 test('a dns-only webhook opens its newest query', () => {
-  const dns = [{ id: 'd1', protocol: 'dns' }, { id: 'd2', protocol: 'dns' }]
+  const dns = [{ id: 'd1', protocol: 'dns', createdAt: '2026-12-12T19:00:00Z' }, { id: 'd2', protocol: 'dns', createdAt: '2026-12-12T18:00:00Z' }]
   assert.deepEqual(pickInitialInteraction({ requests: [], dnsQueries: dns, preferredId: '' }), { match: null, newest: dns[0] })
+})
+
+test('a dns query newer than the newest http request is the newest interaction', () => {
+  const http = [{ id: 'h1', protocol: 'http', createdAt: '2026-12-12T18:00:00Z' }]
+  const dns = [{ id: 'd1', protocol: 'dns', createdAt: '2026-12-12T18:30:00Z' }]
+  assert.equal(pickInitialInteraction({ requests: http, dnsQueries: dns, preferredId: '' }).newest, dns[0])
+})
+
+test('an older dns query does not outrank a newer http request', () => {
+  const http = [{ id: 'h1', protocol: 'http', createdAt: '2026-12-12T18:30:00Z' }]
+  const dns = [{ id: 'd1', protocol: 'dns', createdAt: '2026-12-12T18:00:00Z' }]
+  assert.equal(pickInitialInteraction({ requests: http, dnsQueries: dns, preferredId: '' }).newest, http[0])
+})
+
+test('every interaction newer than the last seen one is counted', () => {
+  const seen = '2026-12-12T18:00:00Z'
+  const interactions = [
+    { id: 'h2', createdAt: '2026-12-12T18:05:00Z' },
+    { id: 'd1', createdAt: '2026-12-12T18:02:00Z' },
+    { id: 'h1', createdAt: '2026-12-12T18:00:00Z' }
+  ]
+  assert.equal(countNewInteractions(interactions, seen), 2)
+})
+
+test('nothing is new without a previous interaction', () => {
+  const interactions = [{ id: 'h1', createdAt: '2026-12-12T18:00:00Z' }]
+  assert.equal(countNewInteractions(interactions, ''), 0)
 })
 
 test('an unknown link falls back to the newest interaction', () => {
