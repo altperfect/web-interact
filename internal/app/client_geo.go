@@ -31,33 +31,17 @@ type ClientLocation struct {
 	Local       bool
 }
 
-// Lines renders the notification lines for this location. Nothing known means
-// no lines, so the previous template is reproduced exactly.
-func (l ClientLocation) Lines() []string {
-	if l.Local {
-		return []string{"Location: Local address"}
-	}
-	var lines []string
-	if place := l.place(); place != "" {
-		lines = append(lines, "Location: "+place)
-	}
-	if l.ASN != "" {
-		lines = append(lines, "ASN: "+l.ASN)
-	}
-	if l.Company != "" {
-		lines = append(lines, "Company: "+l.Company)
-	}
-	return lines
-}
-
-func (l ClientLocation) place() string {
+// asnLine renders the network line as one value: "Example Company Inc.
+// (AS9402)", or whichever half of it is known. The text is escaped here because
+// the notification appends it verbatim.
+func (l ClientLocation) asnLine() string {
 	switch {
-	case l.City != "" && l.CountryCode != "":
-		return l.City + ", " + l.CountryCode
-	case l.City != "":
-		return l.City
+	case l.Company != "" && l.ASN != "":
+		return telegramEscapeMarkdown(l.Company) + " (" + telegramEscapeMarkdown(l.ASN) + ")"
+	case l.ASN != "":
+		return telegramEscapeMarkdown(l.ASN)
 	default:
-		return l.CountryCode
+		return telegramEscapeMarkdown(l.Company)
 	}
 }
 

@@ -32,32 +32,9 @@ func (a *App) notifyTelegramDNSAsync(webhook Webhook, q DNSQuery, host string, d
 }
 
 func buildTelegramDNSMessage(webhook Webhook, q DNSQuery, host string, detailURL string, loc *ClientLocation) string {
-	meta := telegramDNSMetaLines(webhook, q, loc, detailURL)
+	meta := telegramMetaLines(protocolDNS, webhook, q.RemoteIP, q.CreatedAt, loc, dnsPayloadLabel(q, webhook), detailURL)
 	body := sanitizeTelegramCodeBlock(formatDNSNotification(q))
 	return meta + "\n\n```dns\n" + body + "\n```"
-}
-
-func telegramDNSMetaLines(webhook Webhook, q DNSQuery, loc *ClientLocation, detailURL string) string {
-	lines := []string{
-		"Protocol: DNS",
-		"IP: " + telegramEscapeMarkdown(q.RemoteIP),
-	}
-	if loc != nil {
-		for _, line := range loc.Lines() {
-			lines = append(lines, telegramEscapeMarkdown(line))
-		}
-	}
-	lines = append(lines,
-		"Request time: "+formatTelegramTime(q.CreatedAt),
-		"Webhook: "+telegramEscapeMarkdown(webhook.Slug),
-	)
-	if payload := dnsPayloadLabel(q, webhook); payload != "" {
-		lines = append(lines, "Payload: "+telegramEscapeMarkdown(payload))
-	}
-	if link := telegramMarkdownLink("View here", detailURL); link != "" {
-		lines = append(lines, link)
-	}
-	return strings.Join(lines, "\n")
 }
 
 // formatDNSNotification renders the query the way dig prints it. Only the
