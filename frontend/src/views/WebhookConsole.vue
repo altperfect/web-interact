@@ -446,10 +446,17 @@
       :form="responseForm"
       :is-redirect="responseIsRedirect"
       :saving="responseSaving"
+      :pane="responsePane"
+      :dns-rows="dnsRows"
+      :dns-loading="dnsLoading"
+      :dns-limit="DNS_RESPONSE_LIMIT"
       @close="closeResponseModal"
       @save="saveResponseSettings"
       @add-header="addResponseHeader"
       @remove-header="removeResponseHeader"
+      @switch-pane="responsePane = $event"
+      @add-rule="addDNSRule"
+      @remove-rule="removeDNSRule"
     />
 
     <TelegramSettingsModal
@@ -498,6 +505,7 @@ import { useClipboard } from '../composables/useClipboard'
 import { useNotice } from '../composables/useNotice'
 import { useRequestNoteTooltip } from '../composables/useRequestNoteTooltip'
 import * as webhookApi from '../services/webhookApi'
+import { DNS_RESPONSE_LIMIT, dnsRowFromRule, dnsRowProblem, dnsRulesFromRows, emptyDNSRow } from '../utils/dnsResponses'
 import {
   displayWebhookName,
   formatBytes,
@@ -644,6 +652,11 @@ const requestNoteSaving = ref(false)
 const responseModalOpen = ref(false)
 const responseForm = ref({ body: '', contentType: '', statusCode: 200, location: '', headers: [] })
 const responseSaving = ref(false)
+const responsePane = ref('http')
+const dnsRows = ref([])
+const dnsLoading = ref(false)
+const dnsLoaded = ref(false)
+let dnsRowKey = 0
 const deleteAllModalOpen = ref(false)
 const deleteAllSaving = ref(false)
 const telegramModalOpen = ref(false)
@@ -1030,7 +1043,10 @@ function openResponseModal() {
   if (!selectedWebhook.value || shareMode) return
   closeMenus()
   resetResponseForm()
+  responsePane.value = 'http'
+  dnsRows.value = []
   responseModalOpen.value = true
+  loadDNSResponses()
 }
 
 function closeResponseModal() {
@@ -1054,11 +1070,28 @@ function resetResponseForm() {
 
 async function saveResponseSettings() {
   if (!selectedWebhook.value || shareMode) return
+  // Check the answers before the first request, so a bad row cannot leave the
+  // HTTP half saved and the DNS half untouched.
+  const problem = dnsRows.value.map(dnsRowProblem).find(Boolean)
+  if (problem) {
+    error.value = `DNS answer: ${problem}`
+    responsePane.value = 'dns'
+    return
+  }
   responseSaving.value = true
   error.value = ''
   try {
     const data = await webhookApi.saveWebhookResponse(selectedWebhook.value.slug, responsePayload(), session.value)
     webhooks.value = webhooks.value.map((hook) => (hook.slug === data.webhook.slug ? data.webhook : hook))
+    // An unreadable answer set is left alone rather than replaced with an
+    // empty one: the operator never saw what they would be overwriting.
+    if (dnsLoaded.value) {
+      await webhookApi.saveWebhookDNSResponses(
+        selectedWebhook.value.slug,
+        dnsRulesFromRows(dnsRows.value),
+        session.value
+      )
+    }
     responseModalOpen.value = false
     showNotice('Response settings saved')
   } catch (err) {
@@ -1066,6 +1099,39 @@ async function saveResponseSettings() {
   } finally {
     responseSaving.value = false
   }
+}
+
+async function loadDNSResponses() {
+  dnsLoaded.value = false
+  const webhook = selectedWebhook.value
+  if (!webhook) return
+  dnsLoading.value = true
+  try {
+    const data = await webhookApi.listWebhookDNSResponses(webhook.slug, session.value)
+    if (selectedWebhook.value?.slug !== webhook.slug) return
+    dnsRows.value = (data.responses || []).map((rule) => dnsRowFromRule(rule, nextDNSRowKey()))
+    dnsLoaded.value = true
+  } catch {
+    if (selectedWebhook.value?.slug !== webhook.slug) return
+    dnsRows.value = []
+    dnsLoaded.value = false
+  } finally {
+    dnsLoading.value = false
+  }
+}
+
+function addDNSRule() {
+  if (dnsRows.value.length >= DNS_RESPONSE_LIMIT) return
+  dnsRows.value = [...dnsRows.value, emptyDNSRow(nextDNSRowKey())]
+}
+
+function removeDNSRule(key) {
+  dnsRows.value = dnsRows.value.filter((row) => row.key !== key)
+}
+
+function nextDNSRowKey() {
+  dnsRowKey += 1
+  return dnsRowKey
 }
 
 function responsePayload() {

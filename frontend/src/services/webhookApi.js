@@ -61,6 +61,20 @@ export function saveWebhookResponse(slug, payload, session) {
   })
 }
 
+export function listWebhookDNSResponses(slug, session) {
+  return api(`/api/webhooks/${slug}/dns-responses`, {
+    headers: csrfHeaders(session)
+  })
+}
+
+export function saveWebhookDNSResponses(slug, responses, session) {
+  return api(`/api/webhooks/${slug}/dns-responses`, {
+    method: 'PUT',
+    headers: csrfHeaders(session),
+    body: JSON.stringify({ responses })
+  })
+}
+
 export function getSharedWebhook(slug, token) {
   return api(`/api/share/${slug}?id=${encodeURIComponent(token)}`)
 }
