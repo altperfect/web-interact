@@ -217,6 +217,14 @@ RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, sha
 	return Webhook{}, errors.New("could not generate a unique webhook slug")
 }
 
+// interactionCount and lastInteractionAt are used wherever a webhook is
+// summarised: HTTP captures and DNS queries are the same interaction seen over
+// two protocols, so they add up into one number.
+const (
+	interactionCount  = `(SELECT COUNT(*)::bigint FROM captured_requests c WHERE c.webhook_id = w.id) + (SELECT COUNT(*)::bigint FROM dns_queries q WHERE q.webhook_id = w.id)`
+	lastInteractionAt = `GREATEST((SELECT MAX(c.created_at) FROM captured_requests c WHERE c.webhook_id = w.id), (SELECT MAX(q.created_at) FROM dns_queries q WHERE q.webhook_id = w.id))`
+)
+
 func (s *Store) ListWebhooks(ctx context.Context, ownerID int64) ([]Webhook, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT
@@ -234,12 +242,10 @@ SELECT
 	w.response_headers,
 	w.created_at,
 	w.updated_at,
-	COUNT(r.id)::bigint AS request_count,
-	MAX(r.created_at) AS last_request_at
+	`+interactionCount+` AS request_count,
+	`+lastInteractionAt+` AS last_request_at
 FROM webhooks w
-LEFT JOIN captured_requests r ON r.webhook_id = w.id
 WHERE w.owner_id = $1
-GROUP BY w.id
 ORDER BY w.created_at DESC
 `, ownerID)
 	if err != nil {
@@ -304,8 +310,8 @@ SELECT
 	w.response_headers,
 	w.created_at,
 	w.updated_at,
-	(SELECT COUNT(*)::bigint FROM captured_requests r WHERE r.webhook_id = w.id) AS request_count,
-	(SELECT MAX(created_at) FROM captured_requests r WHERE r.webhook_id = w.id) AS last_request_at
+	`+interactionCount+` AS request_count,
+	`+lastInteractionAt+` AS last_request_at
 FROM webhooks w
 %s
 `, where)
@@ -659,8 +665,8 @@ SELECT
 	w.response_headers,
 	w.created_at,
 	w.updated_at,
-	(SELECT COUNT(*)::bigint FROM captured_requests cr WHERE cr.webhook_id = w.id) AS request_count,
-	(SELECT MAX(created_at) FROM captured_requests cr WHERE cr.webhook_id = w.id) AS last_request_at,
+	` + interactionCount + ` AS request_count,
+	` + lastInteractionAt + ` AS last_request_at,
 	r.id,
 	r.webhook_id,
 	r.public_id,

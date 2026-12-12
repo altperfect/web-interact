@@ -1044,11 +1044,12 @@ func (a *App) ownerWebhookResponses(r *http.Request, webhooks []Webhook) []webho
 	return out
 }
 
-// webhookURL is the endpoint shown to users: the capture host once a DNS zone
-// is configured, otherwise the historical /at path.
+// webhookURL is the endpoint shown to users and copied to the clipboard: the
+// bare capture host, because a browser and dig both consume it and a scheme
+// only suits one of them. Without a zone it falls back to the historical path.
 func (a *App) webhookURL(base, slug string) string {
 	if a.cfg.DNSZone != "" {
-		return fmt.Sprintf("https://%s.%s", slug, a.cfg.DNSZone)
+		return fmt.Sprintf("%s.%s", slug, a.cfg.DNSZone)
 	}
 	return fmt.Sprintf("%s/at/%s", base, slug)
 }
