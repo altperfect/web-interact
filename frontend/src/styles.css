@@ -1807,10 +1807,12 @@ h2 {
   align-items: end;
 }
 
-/* The delete button sits in a row of 34px controls; it matches their height so
-   the row reads as one line instead of a button floating short. */
+/* Every icon-only control inside the card is one square size, so the ANSWERS
+   "+" and the per-row Delete button share a column and a height with the 34px
+   inputs they sit beside. */
 .response-modal .dns-rule-head .small-action.icon-only,
-.response-modal .response-header-row .small-action.icon-only {
+.response-modal .response-header-row .small-action.icon-only,
+.response-modal .response-headers-head .small-action.icon-only {
   width: 34px;
   height: 34px;
 }
