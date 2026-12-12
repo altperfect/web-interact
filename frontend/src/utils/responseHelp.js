@@ -1,0 +1,60 @@
+// Usage copy for the response settings card. Both panes explain themselves in
+// the same shape: what the pane answers, then one entry per control, written as
+// the answer to the question the control raises. Every guide must fit the card
+// without scrolling, so each line stays short on purpose.
+
+const httpGuide = {
+  title: 'Answering requests over HTTP',
+  intro:
+    'The request is recorded first, then this reply is sent. A client that receives it has already been logged.',
+  entries: [
+    {
+      term: 'Status code',
+      text: 'The status line the client reads. 200 accepts, 302 sends it elsewhere, and 4xx or 5xx refuses.'
+    },
+    {
+      term: 'Content-Type',
+      text: 'The media type sent with the body. It must match what the body contains.'
+    },
+    {
+      term: 'Response headers',
+      text: 'Headers sent with the reply. A header you add replaces the default of the same name.'
+    },
+    {
+      term: 'Response body',
+      text: 'The bytes sent back after the request is recorded. An empty body is valid.'
+    }
+  ]
+}
+
+const dnsGuide = {
+  title: 'Answering names over DNS',
+  intro:
+    'A rule answers one name and one record type. A name without a rule still reaches the capture address, so the query is recorded either way.',
+  entries: [
+    {
+      term: 'Name',
+      text: 'Written relative to the channel. An asterisk (*) covers every name without an exact rule.'
+    },
+    {
+      term: 'Type',
+      text: 'A and AAAA carry addresses, CNAME and NS carry host names, TXT carries text.'
+    },
+    {
+      term: 'TTL',
+      text: 'Seconds a resolver may cache the answer. Short TTLs see changes sooner. Default 60, ceiling one day.'
+    },
+    {
+      term: 'Strategy',
+      text: 'All values sends the list in one reply. Round-robin sends one value per query, in turn. Rebind sends a different address on every query, for address types only.'
+    },
+    {
+      term: 'Values',
+      text: 'One value per line, in the order you want them used.'
+    }
+  ]
+}
+
+export function responseGuide(pane) {
+  return pane === 'dns' ? dnsGuide : httpGuide
+}
