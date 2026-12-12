@@ -1703,9 +1703,10 @@ h2 {
    needs, measured; the DNS pane starts shorter and would otherwise shrink the
    dialog the moment the switch is clicked. */
 .response-modal {
+  position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 536px;
+  min-height: 540px;
 }
 
 .response-modal .response-form {
@@ -1755,6 +1756,88 @@ h2 {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+}
+
+.response-head-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+/* A quiet label, not a badge: the same muted weight as the switch it sits
+   beside, so the head gains a way in without gaining weight. */
+.response-help-toggle {
+  min-height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.response-help-toggle:hover,
+.response-help-toggle:focus-visible {
+  color: var(--text);
+  outline: none;
+}
+
+.response-help-toggle[aria-expanded='true'] {
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+/* The guide takes the card body in place of the fields rather than floating
+   over them, so nothing is read through anything and the actions stay put. */
+.response-modal.showing-help .response-form > :not(.modal-actions) {
+  display: none;
+}
+
+.response-help {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: 9px;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 0 0;
+  outline: none;
+}
+
+.response-help h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.response-help-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.response-help-list {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) 1fr;
+  gap: 7px 12px;
+  margin: 0;
+}
+
+.response-help-list dt {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 580;
+}
+
+.response-help-list dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .response-switch {

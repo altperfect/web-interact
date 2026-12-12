@@ -1,27 +1,66 @@
 <template>
   <div class="modal-backdrop" @click="$emit('close')">
-    <section class="telegram-modal response-modal" role="dialog" aria-modal="true" aria-labelledby="response-settings-title" @click.stop>
+    <section
+      class="telegram-modal response-modal"
+      :class="{ 'showing-help': helpOpen }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="response-settings-title"
+      @click.stop
+    >
       <header class="modal-head response-head">
         <div>
           <p class="overline">Response settings</p>
           <h2 id="response-settings-title">{{ webhookName }}</h2>
         </div>
-        <div class="response-switch" role="tablist" aria-label="Response protocol">
+        <div class="response-head-tools">
           <button
-            v-for="option in panes"
-            :key="option.value"
-            class="response-switch-option"
+            ref="helpToggle"
+            class="response-help-toggle"
             type="button"
-            role="tab"
-            :aria-selected="pane === option.value"
-            :class="{ active: pane === option.value }"
-            :title="option.hint"
-            @click="$emit('switch-pane', option.value)"
+            aria-controls="response-usage"
+            :aria-expanded="helpOpen"
+            :title="helpOpen ? 'Return to the response fields.' : 'What each control in this card does.'"
+            @click="toggleHelp"
           >
-            {{ option.label }}
+            {{ helpOpen ? 'Back' : 'Usage' }}
           </button>
+          <div class="response-switch" role="tablist" aria-label="Response protocol">
+            <button
+              v-for="option in panes"
+              :key="option.value"
+              class="response-switch-option"
+              type="button"
+              role="tab"
+              :aria-selected="pane === option.value"
+              :class="{ active: pane === option.value }"
+              :title="option.hint"
+              @click="$emit('switch-pane', option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
         </div>
       </header>
+
+      <aside
+        v-if="helpOpen"
+        id="response-usage"
+        ref="helpPanel"
+        class="response-help"
+        role="region"
+        :aria-labelledby="helpTitleId"
+        tabindex="-1"
+      >
+        <h3 :id="helpTitleId">{{ guide.title }}</h3>
+        <p class="response-help-intro">{{ guide.intro }}</p>
+        <dl class="response-help-list">
+          <template v-for="entry in guide.entries" :key="entry.term">
+            <dt>{{ entry.term }}</dt>
+            <dd>{{ entry.text }}</dd>
+          </template>
+        </dl>
+      </aside>
 
       <form v-if="pane === 'http'" class="telegram-form response-form" @submit.prevent="$emit('save')">
         <div class="form-grid response-grid">
@@ -183,8 +222,10 @@
 </template>
 
 <script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
 import { DNS_RESPONSE_STRATEGIES, DNS_RESPONSE_TYPES, DNS_TTL_MAX, strategyAllowed } from '../../utils/dnsResponses'
+import { responseGuide } from '../../utils/responseHelp'
 
 const panes = [
   {
@@ -207,7 +248,7 @@ const placeholders = {
   NS: 'ns1.example.com'
 }
 
-defineProps({
+const props = defineProps({
   webhookName: { type: String, default: '' },
   form: { type: Object, required: true },
   isRedirect: { type: Boolean, default: false },
@@ -222,6 +263,56 @@ defineProps({
 })
 
 defineEmits(['close', 'save', 'add-header', 'remove-header', 'switch-pane', 'add-rule', 'remove-rule'])
+
+// The guide is the visible form of what the hover titles only hint at: one
+// entry per control, for whichever protocol the switch is showing.
+const helpOpen = ref(false)
+const helpPanel = ref(null)
+const helpToggle = ref(null)
+const helpTitleId = 'response-usage-title'
+const guide = computed(() => responseGuide(props.pane))
+
+function openHelp() {
+  helpOpen.value = true
+  nextTick(() => helpPanel.value?.focus())
+}
+
+// The toggle carries focus back, so a keyboard user who closes the guide is
+// standing on the control that opened it rather than at the top of the card.
+function closeHelp() {
+  if (!helpOpen.value) return
+  helpOpen.value = false
+  nextTick(() => helpToggle.value?.focus())
+}
+
+function toggleHelp() {
+  if (helpOpen.value) closeHelp()
+  else openHelp()
+}
+
+// A click anywhere outside the panel dismisses it, the way a menu closes, so
+// the card never keeps a stale layer under the cursor.
+function onPointerDown(event) {
+  if (!helpOpen.value || !helpPanel.value) return
+  if (!helpPanel.value.contains(event.target)) closeHelp()
+}
+
+function onKeydown(event) {
+  if (event.key === 'Escape' && helpOpen.value) closeHelp()
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onPointerDown)
+  document.addEventListener('keydown', onKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onPointerDown)
+  document.removeEventListener('keydown', onKeydown)
+})
+
+// Switching protocol switches the guide, so no pane inherits the other's text.
+watch(() => props.pane, closeHelp)
 
 // A type that cannot hold addresses drops a strategy it cannot honour, so the
 // card never shows a choice the save would silently discard.
