@@ -490,7 +490,8 @@ import {
   headerValueText
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
-import { decodeDNSPayload, splitDNSName } from '../utils/dns'
+import { decodeDNSPayload, dnsRailLabel, splitDNSName } from '../utils/dns'
+import { hasNewInteraction } from '../utils/interactionFeed'
 import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
 import {
   CLIENT_PROVIDERS,
@@ -567,13 +568,17 @@ function toggleKind(kind) {
 }
 
 function dnsZone() {
-  return session.value?.dnsZone || ''
+  if (session.value?.dnsZone) return session.value.dnsZone
+  // A guest has no session, but the webhook still names its own capture host.
+  const slug = selectedWebhook.value?.slug || ''
+  const host = selectedWebhook.value?.url || ''
+  return slug && host.startsWith(`${slug}.`) ? host.slice(slug.length + 1) : ''
 }
 
 function dnsToRequest(query) {
   const slug = selectedWebhook.value?.slug || ''
   const zone = dnsZone()
-  const { payload, suffix, name } = splitDNSName(query.qName, slug, zone)
+  const { suffix, name } = splitDNSName(query.qName, slug, zone)
   return {
     id: query.publicId,
     protocol: 'dns',
@@ -581,7 +586,7 @@ function dnsToRequest(query) {
     qType: query.qType,
     target: name,
     qName: name,
-    payloadLabel: payload,
+    payloadLabel: dnsRailLabel(query.qName, slug, zone),
     zoneSuffix: suffix,
     answer: query.answer || '',
     ttl: query.ttl || 0,
@@ -1227,7 +1232,6 @@ async function loadRequests(preferredId = selectedRequest.value?.id, options = {
     }
     requests.value = data.requests
     dnsQueries.value = await loadDNSInteractions(slug)
-    updateSelectedWebhookCount()
     await selectInitialRequest(preferredId, previousNewestId)
   } catch (err) {
     error.value = err.message
@@ -1235,18 +1239,6 @@ async function loadRequests(preferredId = selectedRequest.value?.id, options = {
     loadingRequests.value = false
     if (options.skeleton) showingRequestSkeleton.value = false
   }
-}
-
-function updateSelectedWebhookCount() {
-  if (!selectedWebhook.value) return
-  webhooks.value = webhooks.value.map((hook) => {
-    if (hook.slug !== selectedWebhook.value.slug) return hook
-    return {
-      ...hook,
-      requestCount: requests.value.length,
-      lastRequestAt: requests.value[0]?.createdAt || null
-    }
-  })
 }
 
 async function loadWebhookSummaries() {
@@ -1274,10 +1266,7 @@ function mergeWebhookSummaries(nextWebhooks) {
 }
 
 function hasNewWebhookRequest(previous, next) {
-  if (next.requestCount > previous.requestCount) return true
-  if (!next.lastRequestAt) return false
-  if (!previous.lastRequestAt) return true
-  return new Date(next.lastRequestAt).getTime() > new Date(previous.lastRequestAt).getTime()
+  return hasNewInteraction(previous, next)
 }
 
 async function selectInitialRequest(preferredId, previousNewestId = '') {

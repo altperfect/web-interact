@@ -74,15 +74,28 @@ export function decodeDNSPayload(label) {
   return out
 }
 
+// dnsRailLabel is what the request list shows for a DNS row: the label the
+// operator filled in, or the channel itself when the query hit the bare host.
+export function dnsRailLabel(qName, slug, zone) {
+  const { payload, suffix } = splitDNSName(qName, slug, zone)
+  // The bare capture host is the channel's own name, so it stands for itself.
+  if (suffix) return payload || slug
+  return (qName || '').replace(/\.$/, '')
+}
+
 // splitDNSName splits a captured qname into the operator payload and the
 // channel suffix, so the list can emphasise the part that carries data.
 export function splitDNSName(qName, slug, zone) {
   const name = (qName || '').replace(/\.$/, '')
-  const suffix = zone ? `.${slug}.${zone}` : ''
+  const own = zone && slug ? `${slug}.${zone}` : ''
+  if (own && name === own) {
+    return { payload: '', suffix: `.${own}`, name }
+  }
+  const suffix = own ? `.${own}` : ''
   if (suffix && name.endsWith(suffix)) {
     return { payload: name.slice(0, name.length - suffix.length), suffix, name }
   }
-  const marker = `.${slug}.`
+  const marker = slug ? `.${slug}.` : '' 
   const index = marker ? name.indexOf(marker) : -1
   if (index > 0) {
     return { payload: name.slice(0, index), suffix: name.slice(index), name }
