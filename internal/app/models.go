@@ -70,3 +70,58 @@ type CapturedRequest struct {
 	Note               string
 	CreatedAt          time.Time
 }
+
+// DNSQuery is one captured DNS query, the DNS-side twin of CapturedRequest.
+// PublicID is console-generated so it satisfies the same URL contract; SourceID
+// is dnsoob's id and makes ingest idempotent across retries.
+type DNSQuery struct {
+	ID        int64     `json:"-"`
+	WebhookID int64     `json:"-"`
+	PublicID  string    `json:"publicId"`
+	SourceID  string    `json:"-"`
+	QName     string    `json:"qName"`
+	QType     string    `json:"qType"`
+	Channel   string    `json:"channel"`
+	RemoteIP  string    `json:"remoteIp"`
+	Note      string    `json:"note"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type DNSQueryInput struct {
+	WebhookID int64
+	PublicID  string
+	SourceID  string
+	QName     string
+	QType     string
+	Channel   string
+	RemoteIP  string
+	Note      string
+	At        time.Time
+}
+
+type DNSQueryResult struct {
+	Query    DNSQuery
+	Inserted bool
+}
+
+// Interaction is the protocol-neutral shape the console lists: one entity for
+// OOB traffic regardless of transport.
+type Interaction struct {
+	Protocol    string    `json:"protocol"`
+	PublicID    string    `json:"publicId"`
+	Method      string    `json:"method,omitempty"`
+	QType       string    `json:"qType,omitempty"`
+	Path        string    `json:"path,omitempty"`
+	QName       string    `json:"qName,omitempty"`
+	QueryString string    `json:"queryString,omitempty"`
+	RemoteIP    string    `json:"remoteIp"`
+	Note        string    `json:"note"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func (i Interaction) Target() string {
+	if i.Protocol == "dns" {
+		return i.QName
+	}
+	return i.Path
+}

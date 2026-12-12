@@ -60,8 +60,20 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == dnsIngestPath {
+		a.handleDNSIngest(w, r)
+		return
+	}
+
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		a.handleAPI(w, r)
+		return
+	}
+
+	// A request on <slug>.<DNS_ZONE> is a capture whatever its path: the
+	// whole host exists to receive callbacks.
+	if _, ok := hostSlug(r.Host, a.cfg.DNSZone); ok {
+		a.handleCapture(w, r)
 		return
 	}
 
@@ -185,6 +197,7 @@ func (a *App) handleSession(w http.ResponseWriter, r *http.Request) {
 		"baseUrl":       a.baseURL(r),
 		"retentionDays": a.cfg.RetentionDays,
 		"maxBodyBytes":  a.cfg.MaxBodyBytes,
+		"dnsZone":       a.cfg.DNSZone,
 	})
 }
 
@@ -274,6 +287,10 @@ func (a *App) handleOwnerAPI(w http.ResponseWriter, r *http.Request, parts []str
 		a.handleOwnerWebhookTelegram(w, r, owner.ID, slug)
 	case "requests":
 		a.handleOwnerRequests(w, r, owner.ID, slug, parts[2:])
+	case "interactions":
+		a.handleOwnerInteractions(w, r, owner.ID, slug, parts[2:])
+	case "dns":
+		a.handleOwnerDNSQuery(w, r, owner.ID, slug, parts[2:])
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
@@ -706,7 +723,7 @@ func (a *App) sharedWebhook(w http.ResponseWriter, r *http.Request, slug string)
 }
 
 func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
-	slug, ok := captureSlug(r.URL.Path)
+	slug, ok := a.captureSlugFor(r)
 	if !ok {
 		writeCapturePlain(w, http.StatusNotFound, false)
 		return
@@ -1009,17 +1026,30 @@ func (a *App) ownerWebhookResponses(r *http.Request, webhooks []Webhook) []webho
 	return out
 }
 
+// webhookURL is the endpoint shown to users: the capture host once a DNS zone
+// is configured, otherwise the historical /at path.
+func (a *App) webhookURL(base, slug string) string {
+	if a.cfg.DNSZone != "" {
+		return fmt.Sprintf("https://%s.%s", slug, a.cfg.DNSZone)
+	}
+	return fmt.Sprintf("%s/at/%s", base, slug)
+}
+
 func (a *App) webhookResponse(r *http.Request, webhook Webhook) webhookDTO {
 	base := a.baseURL(r)
 	dto := webhookDTO{
 		Slug:          webhook.Slug,
 		Name:          webhookDisplayName(webhook),
-		URL:           fmt.Sprintf("%s/at/%s", base, webhook.Slug),
+		URL:           a.webhookURL(base, webhook.Slug),
 		ShareEnabled:  webhook.ShareEnabled,
 		CreatedAt:     webhook.CreatedAt,
 		UpdatedAt:     webhook.UpdatedAt,
 		RequestCount:  webhook.RequestCount,
 		LastRequestAt: webhook.LastRequestAt,
+	}
+	legacy := fmt.Sprintf("%s/at/%s", base, webhook.Slug)
+	if legacy != dto.URL {
+		dto.LegacyURL = legacy
 	}
 	if webhook.ShareEnabled {
 		shareURL := fmt.Sprintf("%s/share/%s?id=%s", base, webhook.Slug, a.shareToken(webhook))
@@ -1187,6 +1217,7 @@ type webhookDTO struct {
 	Slug                string           `json:"slug"`
 	Name                string           `json:"name"`
 	URL                 string           `json:"url"`
+	LegacyURL           string           `json:"legacyUrl,omitempty"`
 	ShareEnabled        bool             `json:"shareEnabled"`
 	ShareURL            *string          `json:"shareUrl"`
 	TelegramEnabled     *bool            `json:"telegramEnabled,omitempty"`
