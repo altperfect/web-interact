@@ -10,11 +10,11 @@ import (
 
 // Store methods for DNS rows and for the protocol-neutral interaction list.
 
-const dnsQueryColumns = `id, webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, note, created_at`
+const dnsQueryColumns = `id, webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, answer, ttl, note, created_at`
 
 func scanDNSQuery(row interface{ Scan(...any) error }) (DNSQuery, error) {
 	var q DNSQuery
-	err := row.Scan(&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Note, &q.CreatedAt)
+	err := row.Scan(&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt)
 	return q, err
 }
 
@@ -28,12 +28,12 @@ func (s *Store) CreateDNSQuery(ctx context.Context, in DNSQueryInput) (DNSQueryR
 	}
 	var q DNSQuery
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO dns_queries (webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, note, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO dns_queries (webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, answer, ttl, note, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (source_id) DO NOTHING
 		RETURNING `+dnsQueryColumns,
-		in.WebhookID, in.PublicID, in.SourceID, in.QName, in.QType, in.Channel, in.RemoteIP, in.Note, at,
-	).Scan(&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Note, &q.CreatedAt)
+		in.WebhookID, in.PublicID, in.SourceID, in.QName, in.QType, in.Channel, in.RemoteIP, in.Answer, in.TTL, in.Note, at,
+	).Scan(&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt)
 	if err == nil {
 		return DNSQueryResult{Query: q, Inserted: true}, nil
 	}
@@ -86,12 +86,7 @@ func (s *Store) SetDNSQueryNote(ctx context.Context, webhookID int64, publicID, 
 }
 
 func (s *Store) DeleteDNSQuery(ctx context.Context, webhookID int64, publicID string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM dns_queries WHERE webhook_id = $1 AND public_id = $2`, webhookID, publicID)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	return s.deleteByPublicID(ctx, "dns_queries", webhookID, publicID)
 }
 
 // ListInteractions returns HTTP requests and DNS queries as one list, newest

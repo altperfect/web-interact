@@ -83,6 +83,8 @@ type DNSQuery struct {
 	QType     string    `json:"qType"`
 	Channel   string    `json:"channel"`
 	RemoteIP  string    `json:"remoteIp"`
+	Answer    string    `json:"answer"`
+	TTL       int       `json:"ttl"`
 	Note      string    `json:"note"`
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -95,6 +97,8 @@ type DNSQueryInput struct {
 	QType     string
 	Channel   string
 	RemoteIP  string
+	Answer    string
+	TTL       int
 	Note      string
 	At        time.Time
 }

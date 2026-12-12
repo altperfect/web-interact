@@ -29,6 +29,8 @@ type dnsEvent struct {
 	RemoteIP string `json:"remote_ip"`
 	Channel  string `json:"channel"`
 	PublicID string `json:"public_id"`
+	Answer   string `json:"answer"`
+	TTL      int    `json:"ttl"`
 	At       string `json:"at"`
 }
 
@@ -184,6 +186,8 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 		QType:     ev.QType,
 		Channel:   ev.Channel,
 		RemoteIP:  ev.RemoteIP,
+		Answer:    ev.Answer,
+		TTL:       ev.TTL,
 		At:        at,
 	})
 	if err != nil {
