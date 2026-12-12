@@ -122,7 +122,16 @@
         <div class="headers-list">
           <div class="section-label">Question</div>
           <div class="header-row">
-            <span class="header-name-copy">name</span>
+            <span
+              class="copyable-cell header-name-copy"
+              role="button"
+              tabindex="0"
+              title="Copy field name"
+              :class="{ copied: copiedTarget === 'field-name' }"
+              @click="copy('name', 'field-name')"
+              @keydown.enter.prevent="copy('name', 'field-name')"
+              @keydown.space.prevent="copy('name', 'field-name')"
+            >name</span>
             <code
               class="copyable-cell header-value-copy"
               role="button"
@@ -135,16 +144,50 @@
             >{{ selectedDns.qName }}</code>
           </div>
           <div class="header-row">
-            <span class="header-name-copy">type</span>
-            <code class="copyable-cell header-value-copy">{{ selectedDns.qType }} IN</code>
+            <span
+              class="copyable-cell header-name-copy"
+              role="button"
+              tabindex="0"
+              title="Copy field name"
+              :class="{ copied: copiedTarget === 'field-type' }"
+              @click="copy('type', 'field-type')"
+              @keydown.enter.prevent="copy('type', 'field-type')"
+              @keydown.space.prevent="copy('type', 'field-type')"
+            >type</span>
+            <code
+              class="copyable-cell header-value-copy"
+              role="button"
+              tabindex="0"
+              title="Copy query type"
+              :class="{ copied: copiedTarget === 'dns-type' }"
+              @click="copy(`${selectedDns.qType} IN`, 'dns-type')"
+              @keydown.enter.prevent="copy(`${selectedDns.qType} IN`, 'dns-type')"
+              @keydown.space.prevent="copy(`${selectedDns.qType} IN`, 'dns-type')"
+            >{{ selectedDns.qType }} IN</code>
           </div>
         </div>
 
         <div v-if="selectedDnsDecoded.length" class="headers-list">
           <div class="section-label">Payload</div>
           <div v-for="item in selectedDnsDecoded" :key="item.encoding" class="header-row">
-            <span class="header-name-copy">{{ item.encoding }}</span>
-            <code class="copyable-cell header-value-copy">{{ item.value }}</code>
+            <span
+              class="copyable-cell header-name-copy"
+              role="button"
+              tabindex="0"
+              title="Copy encoding name"
+              @click="copy(item.encoding, `payload-encoding-${item.encoding}`)"
+              @keydown.enter.prevent="copy(item.encoding, `payload-encoding-${item.encoding}`)"
+              @keydown.space.prevent="copy(item.encoding, `payload-encoding-${item.encoding}`)"
+            >{{ item.encoding }}</span>
+            <code
+              class="copyable-cell header-value-copy"
+              role="button"
+              tabindex="0"
+              title="Copy payload value"
+              @click="copy(item.value, `payload-value-${item.encoding}`)"
+              @keydown.enter.prevent="copy(item.value, `payload-value-${item.encoding}`)"
+              @keydown.space.prevent="copy(item.value, `payload-value-${item.encoding}`)"
+            >{{ item.value }}</code>
           </div>
         </div>
 
