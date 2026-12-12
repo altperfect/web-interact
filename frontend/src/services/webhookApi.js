@@ -79,6 +79,29 @@ export function getRequest(slug, requestId, { shareMode = false, shareToken = ''
   return api(path)
 }
 
+export function listDNSQueries(slug) {
+  return api(`/api/webhooks/${slug}/dns`)
+}
+
+export function getDNSQuery(slug, publicId) {
+  return api(`/api/webhooks/${slug}/dns/${publicId}`)
+}
+
+export function updateDNSNote(slug, publicId, note, session) {
+  return api(`/api/webhooks/${slug}/dns/${publicId}`, {
+    method: 'PATCH',
+    headers: csrfHeaders(session),
+    body: JSON.stringify({ note })
+  })
+}
+
+export function deleteDNSQuery(slug, publicId, session) {
+  return api(`/api/webhooks/${slug}/dns/${publicId}`, {
+    method: 'DELETE',
+    headers: csrfHeaders(session)
+  })
+}
+
 export function deleteRequest(slug, requestId, session) {
   return api(`/api/webhooks/${slug}/requests/${requestId}`, {
     method: 'DELETE',

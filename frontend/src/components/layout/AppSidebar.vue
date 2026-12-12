@@ -142,9 +142,23 @@
     <section class="request-nav" aria-label="Captured requests">
       <div class="rail-section-head">
         <span>Requests</span>
-        <button v-if="!shareMode" class="icon-button search-trigger" type="button" title="Search requests" @click.stop="$emit('open-search-modal')">
-          <Search :size="15" :stroke-width="1.8" aria-hidden="true" />
-        </button>
+        <div class="rail-head-tools">
+          <div class="kind-filter" role="group" aria-label="Filter by protocol">
+            <button
+              v-for="option in KIND_OPTIONS"
+              :key="option.id"
+              class="kind-toggle"
+              :class="{ active: kinds[option.id] }"
+              type="button"
+              :aria-pressed="kinds[option.id]"
+              :title="`Show ${option.label} interactions`"
+              @click.stop="$emit('toggle-kind', option.id)"
+            >{{ option.label }}</button>
+          </div>
+          <button v-if="!shareMode" class="icon-button search-trigger" type="button" title="Search requests" @click.stop="$emit('open-search-modal')">
+            <Search :size="15" :stroke-width="1.8" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div
@@ -175,9 +189,12 @@
             @keydown.enter.prevent="$emit('select-request', request)"
             @keydown.space.prevent="$emit('select-request', request)"
           >
-            <span class="request-method">{{ request.method }}</span>
+            <span class="request-method" :class="{ 'is-dns': request.protocol === 'dns' }">{{ request.method }}</span>
             <span class="request-path">
-              <span>{{ formatRequestPath(request, selectedWebhook?.slug || '') }}</span>
+              <span v-if="request.protocol === 'dns'">
+                <span>{{ request.payloadLabel || request.target }}</span><span v-if="request.zoneSuffix" class="request-path-suffix">{{ request.zoneSuffix }}</span>
+              </span>
+              <span v-else>{{ formatRequestPath(request, selectedWebhook?.slug || '') }}</span>
             </span>
             <span class="request-row-actions">
               <span
@@ -240,6 +257,11 @@ import {
 } from '@lucide/vue'
 import { displayWebhookName, formatRequestPath, formatTime, selectorWebhookMeta } from '../../utils/formatters'
 
+const KIND_OPTIONS = [
+  { id: 'http', label: 'HTTP' },
+  { id: 'dns', label: 'DNS' }
+]
+
 defineProps({
   shareMode: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
@@ -247,6 +269,7 @@ defineProps({
   selectedSlug: { type: String, default: '' },
   webhooks: { type: Array, default: () => [] },
   requests: { type: Array, default: () => [] },
+  kinds: { type: Object, default: () => ({ http: true, dns: true }) },
   selectedRequest: { type: Object, default: null },
   loading: { type: Boolean, default: false },
   showRequestListSkeleton: { type: Boolean, default: false },
@@ -281,6 +304,7 @@ defineEmits([
   'select-request',
   'show-note-tooltip',
   'position-note-tooltip',
-  'delete-request'
+  'delete-request',
+  'toggle-kind'
 ])
 </script>
