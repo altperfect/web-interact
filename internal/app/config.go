@@ -22,6 +22,10 @@ type Config struct {
 	RetentionDays     int
 	CleanupInterval   int
 	CaptureStatusCode int
+	// DNSZone enables capture on <slug>.<DNSZone> and the signed ingest
+	// endpoint. Empty zone disables both; DNSSecret must then be unset too.
+	DNSZone   string
+	DNSSecret []byte
 }
 
 func LoadConfig() (Config, error) {
@@ -37,6 +41,7 @@ func LoadConfig() (Config, error) {
 		RetentionDays:     envInt("RETENTION_DAYS", 30),
 		CleanupInterval:   envInt("CLEANUP_INTERVAL_MINUTES", 60),
 		CaptureStatusCode: envInt("CAPTURE_STATUS_CODE", httpStatusOK),
+		DNSZone:           strings.ToLower(strings.Trim(strings.TrimSpace(os.Getenv("DNS_ZONE")), ".")),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -59,6 +64,16 @@ func LoadConfig() (Config, error) {
 	}
 	if cfg.CaptureStatusCode < 100 || cfg.CaptureStatusCode > 599 {
 		return cfg, fmt.Errorf("CAPTURE_STATUS_CODE must be an HTTP status code")
+	}
+
+	if secret := strings.TrimSpace(os.Getenv("DNSOOB_SECRET")); secret != "" || cfg.DNSZone != "" {
+		if cfg.DNSZone == "" {
+			return cfg, errors.New("DNSOOB_SECRET requires DNS_ZONE")
+		}
+		if len(secret) < 32 {
+			return cfg, errors.New("DNSOOB_SECRET must be at least 32 characters")
+		}
+		cfg.DNSSecret = []byte(secret)
 	}
 
 	return cfg, nil

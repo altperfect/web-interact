@@ -123,6 +123,21 @@ ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS response_body TEXT NOT NU
 CREATE INDEX IF NOT EXISTS captured_requests_webhook_created_idx ON captured_requests(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS captured_requests_created_idx ON captured_requests(created_at);
 
+CREATE TABLE IF NOT EXISTS dns_queries (
+	id BIGSERIAL PRIMARY KEY,
+	webhook_id BIGINT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+	public_id TEXT NOT NULL UNIQUE,
+	source_id TEXT NOT NULL UNIQUE,
+	qname TEXT NOT NULL,
+	qtype TEXT NOT NULL,
+	channel TEXT NOT NULL,
+	remote_ip TEXT NOT NULL,
+	note TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS dns_queries_webhook_created_idx ON dns_queries(webhook_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS dns_queries_created_idx ON dns_queries(created_at);
+
 UPDATE webhooks w
 SET updated_at = r.last_activity
 FROM (SELECT webhook_id, max(created_at) AS last_activity FROM captured_requests GROUP BY webhook_id) r
@@ -135,6 +150,9 @@ WHERE w.id = r.webhook_id AND w.updated_at < r.last_activity;
 func (s *Store) Cleanup(ctx context.Context, retentionDays int) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM captured_requests WHERE created_at < now() - ($1::int * interval '1 day')`, retentionDays)
 	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM dns_queries WHERE created_at < now() - ($1::int * interval '1 day')`, retentionDays); err != nil {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `DELETE FROM webhooks WHERE updated_at < now() - ($1::int * interval '1 day')`, retentionDays)
