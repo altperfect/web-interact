@@ -160,7 +160,7 @@ func buildTelegramRequestMessages(webhook Webhook, request CapturedRequest, host
 	rawRequest := sanitizeTelegramCodeBlock(formatHTTPNotificationRequest(request, host))
 	chunks := splitMessageRunes(rawRequest, telegramMessageLimit)
 
-	meta := telegramMetaLines(webhook, request, loc, detailURL)
+	meta := telegramMetaLines(protocolHTTP, webhook, request.RemoteIP, request.CreatedAt, loc, "", detailURL)
 
 	messages := make([]string, 0, len(chunks))
 	for i, chunk := range chunks {
@@ -172,26 +172,50 @@ func buildTelegramRequestMessages(webhook Webhook, request CapturedRequest, host
 		if i == 0 {
 			prefix = meta + label + "\n\n"
 		} else {
-			prefix = fmt.Sprintf("Webhook: %s%s\n\n", webhook.Slug, label)
+			prefix = telegramHeader(protocolHTTP, webhook) + label + "\n\n"
 		}
 		messages = append(messages, prefix+"```http\n"+chunk+"\n```")
 	}
 	return messages
 }
 
-// telegramMetaLines builds the lines above the request. The caller's location is
-// optional: without it the template is exactly what it was before geolocation.
-func telegramMetaLines(webhook Webhook, request CapturedRequest, loc *ClientLocation, detailURL string) string {
-	lines := []string{"IP: " + telegramEscapeMarkdown(request.RemoteIP)}
+// Both protocols announce themselves the same way: an emoji, the protocol, and
+// the webhook the interaction belongs to.
+const (
+	protocolHTTP = "http"
+	protocolDNS  = "dns"
+)
+
+func telegramHeader(protocol string, webhook Webhook) string {
+	emoji, name := "🌐", "HTTP"
+	if protocol == protocolDNS {
+		emoji, name = "🔎", "DNS"
+	}
+	title := webhook.Name
+	if title == "" {
+		title = webhook.Slug
+	}
+	return fmt.Sprintf("%s %s // %s", emoji, name, telegramEscapeMarkdown(title))
+}
+
+// telegramMetaLines builds the head above the request body. Every optional line
+// disappears when it has no value, so a bare notification stays three lines.
+// Field names are bold and stay outside the escaper: provider text is escaped,
+// the labels are ours.
+func telegramMetaLines(protocol string, webhook Webhook, ip string, createdAt time.Time, loc *ClientLocation, payload string, detailURL string) string {
+	lines := []string{telegramHeader(protocol, webhook)}
+	if ip != "" {
+		lines = append(lines, "📡 *IP*: "+telegramEscapeMarkdown(ip))
+	}
 	if loc != nil {
-		for _, line := range loc.Lines() {
-			lines = append(lines, telegramEscapeMarkdown(line))
+		if asn := loc.asnLine(); asn != "" {
+			lines = append(lines, "🏢 *ASN*: "+asn)
 		}
 	}
-	lines = append(lines,
-		"Request time: "+formatTelegramTime(request.CreatedAt),
-		"Webhook: "+telegramEscapeMarkdown(webhook.Slug),
-	)
+	if payload != "" {
+		lines = append(lines, "🔖 *Payload*: "+telegramEscapeMarkdown(payload))
+	}
+	lines = append(lines, "📆 *Time*: "+formatTelegramTime(createdAt))
 	if link := telegramMarkdownLink("View here", detailURL); link != "" {
 		lines = append(lines, link)
 	}
@@ -296,7 +320,7 @@ func splitMessageRunes(value string, limit int) []string {
 }
 
 func formatTelegramTime(value time.Time) string {
-	return value.Local().Format("2 January 2006 15:04:05")
+	return value.Local().Format("02 Jan 2006 15:04:05")
 }
 
 func logNotificationError(context string, err error) {

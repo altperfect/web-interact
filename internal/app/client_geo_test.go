@@ -154,77 +154,44 @@ func TestLookupRetriesAfterFailureCacheExpiry(t *testing.T) {
 	}
 }
 
-func TestClientLocationLines(t *testing.T) {
-	cases := []struct {
-		name string
-		loc  ClientLocation
-		want []string
-	}{
-		{
-			name: "full",
-			loc:  ClientLocation{City: "Moscow", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"},
-			want: []string{"Location: Moscow, RU", "ASN: AS24638", "Company: Rambler Internet Holding LLC"},
-		},
-		{
-			name: "country only",
-			loc:  ClientLocation{CountryCode: "RS"},
-			want: []string{"Location: RS"},
-		},
-		{
-			name: "local address",
-			loc:  ClientLocation{Local: true},
-			want: []string{"Location: Local address"},
-		},
-		{
-			name: "unknown",
-			loc:  ClientLocation{},
-			want: nil,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := tc.loc.Lines()
-			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
-				t.Fatalf("lines = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestTelegramMetaIncludesGeolocation(t *testing.T) {
 	loc := &ClientLocation{City: "Moscow", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
 	meta := telegramMetaLines(
+		protocolHTTP,
 		Webhook{Slug: "magnetic-meteor-ig"},
-		CapturedRequest{RemoteIP: "81.19.83.232", CreatedAt: time.Date(2026, 6, 19, 12, 34, 56, 0, time.UTC)},
+		"81.19.83.232",
+		time.Date(2026, 6, 19, 12, 34, 56, 0, time.UTC),
 		loc,
+		"",
 		"",
 	)
 	want := []string{
-		"IP: 81.19.83.232",
-		"Location: Moscow, RU",
-		"ASN: AS24638",
-		"Company: Rambler Internet Holding LLC",
+		"📡 *IP*: 81.19.83.232",
+		"🏢 *ASN*: Rambler Internet Holding LLC (AS24638)",
 	}
 	for _, line := range want {
 		if !strings.Contains(meta, line) {
 			t.Fatalf("meta is missing %q:\n%s", line, meta)
 		}
 	}
-	if strings.Index(meta, "Location:") < strings.Index(meta, "IP:") {
-		t.Fatalf("geolocation must follow the IP line:\n%s", meta)
+	if strings.Index(meta, "*ASN*") < strings.Index(meta, "*IP*") {
+		t.Fatalf("the ASN line must follow the IP line:\n%s", meta)
 	}
 }
 
-func TestTelegramMetaUnchangedWithoutGeolocation(t *testing.T) {
+func TestTelegramMetaBareNotificationKeepsThreeLines(t *testing.T) {
 	meta := telegramMetaLines(
+		protocolHTTP,
 		Webhook{Slug: "magnetic-meteor-ig"},
-		CapturedRequest{RemoteIP: "81.19.83.232", CreatedAt: time.Date(2026, 6, 19, 12, 34, 56, 0, time.UTC)},
+		"81.19.83.232",
+		time.Date(2026, 6, 19, 12, 34, 56, 0, time.UTC),
 		nil,
 		"",
+		"",
 	)
-	want := "IP: 81.19.83.232\nRequest time: 19 June 2026 12:34:56\nWebhook: magnetic-meteor-ig"
+	want := "🌐 HTTP // magnetic-meteor-ig\n📡 *IP*: 81.19.83.232\n📆 *Time*: 19 Jun 2026 12:34:56"
 	if meta != want {
-		t.Fatalf("meta = %q, want the pre-existing template exactly: %q", meta, want)
+		t.Fatalf("meta = %q, want %q", meta, want)
 	}
 }
 
@@ -244,10 +211,13 @@ func TestTelegramMessagesCarryLocationIntoFirstChunk(t *testing.T) {
 	if len(messages) != 1 {
 		t.Fatalf("message count = %d, want 1", len(messages))
 	}
-	for _, line := range []string{"Location: Moscow, RU", "ASN: AS24638", "Company: Rambler Internet Holding LLC"} {
+	for _, line := range []string{"📡 *IP*: 81.19.83.232", "🏢 *ASN*: Rambler Internet Holding LLC (AS24638)"} {
 		if !strings.Contains(messages[0], line) {
 			t.Fatalf("message is missing %q:\n%s", line, messages[0])
 		}
+	}
+	if strings.Contains(messages[0], "*Location*") {
+		t.Fatalf("the standard template carries no location line:\n%s", messages[0])
 	}
 	if strings.Contains(messages[0], "Part ") {
 		t.Fatalf("a single-message notification must not be labelled a part:\n%s", messages[0])
@@ -262,9 +232,12 @@ func TestTelegramMetaEscapesMarkdownFromProviderText(t *testing.T) {
 		Company:     "Rambler_Internet *Holding* [LLC]",
 	}
 	meta := telegramMetaLines(
+		protocolHTTP,
 		Webhook{Slug: "magnetic-meteor-ig"},
-		CapturedRequest{RemoteIP: "81.19.83.232", CreatedAt: time.Date(2026, 6, 19, 12, 34, 56, 0, time.UTC)},
+		"81.19.83.232",
+		time.Date(2026, 6, 19, 12, 34, 56, 0, time.UTC),
 		loc,
+		"",
 		"",
 	)
 	if !strings.Contains(meta, `Rambler\_Internet \*Holding\* \[LLC\]`) {
@@ -342,10 +315,7 @@ func TestClientLocationIsNilWithoutResolver(t *testing.T) {
 	}
 }
 
-func TestClientLocationLinesCoverCityOnlyAndTruncation(t *testing.T) {
-	if got := (ClientLocation{City: "Moscow"}).Lines(); len(got) != 1 || got[0] != "Location: Moscow" {
-		t.Fatalf("city only = %v", got)
-	}
+func TestClientLocationTruncatesTheCompanyName(t *testing.T) {
 	long := strings.Repeat("x", geoMaxFieldRunes+20)
 	loc := ClientLocation{Company: cleanGeoField(long)}
 	if runes := []rune(loc.Company); len(runes) != geoMaxFieldRunes {
@@ -396,10 +366,10 @@ func TestBuildTelegramRequestMessagesLabelsParts(t *testing.T) {
 	if len(messages) < 2 {
 		t.Fatalf("message count = %d, want the body split across parts", len(messages))
 	}
-	if !strings.Contains(messages[0], fmt.Sprintf("Part 1/%d", len(messages))) || !strings.Contains(messages[0], "ASN: AS24638") {
+	if !strings.Contains(messages[0], fmt.Sprintf("Part 1/%d", len(messages))) || !strings.Contains(messages[0], "*ASN*: AS24638") {
 		t.Fatalf("first part lacks its label or the geolocation:\n%.200s", messages[0])
 	}
-	if !strings.HasPrefix(messages[1], fmt.Sprintf("Webhook: magnetic-meteor-ig\nPart 2/%d\n\n", len(messages))) {
+	if !strings.HasPrefix(messages[1], fmt.Sprintf("🌐 HTTP // magnetic-meteor-ig\nPart 2/%d\n\n", len(messages))) {
 		t.Fatalf("second part prefix = %q", messages[1][:min(len(messages[1]), 60)])
 	}
 }

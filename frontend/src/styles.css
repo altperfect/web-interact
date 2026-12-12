@@ -1699,6 +1699,25 @@ h2 {
   gap: 14px;
 }
 
+/* Both protocols share one card size. The floor is the height the HTTP pane
+   needs, measured; the DNS pane starts shorter and would otherwise shrink the
+   dialog the moment the switch is clicked. */
+.response-modal {
+  display: flex;
+  flex-direction: column;
+  min-height: 536px;
+}
+
+.response-modal .response-form {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.response-modal .modal-actions {
+  margin-top: auto;
+}
+
 .response-grid {
   align-items: end;
 }
@@ -1788,8 +1807,40 @@ h2 {
   align-items: end;
 }
 
+/* The delete button sits in a row of 34px controls; it matches their height so
+   the row reads as one line instead of a button floating short. */
+.response-modal .dns-rule-head .small-action.icon-only,
+.response-modal .response-header-row .small-action.icon-only {
+  width: 34px;
+  height: 34px;
+}
+
 .dns-rule textarea {
   min-height: 68px;
+}
+
+/* A single rule absorbs the card's spare height in its value box, so the space
+   above the actions is a usable field instead of a gap. */
+.response-modal .response-form > .response-headers {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.response-modal .dns-rule {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.response-modal .dns-rule .field:last-child {
+  flex: 1 1 auto;
+  grid-template-rows: auto 1fr;
+}
+
+.response-modal .dns-rule textarea {
+  height: 100%;
 }
 
 .dns-note {
