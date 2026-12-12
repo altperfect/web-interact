@@ -132,9 +132,13 @@ CREATE TABLE IF NOT EXISTS dns_queries (
 	qtype TEXT NOT NULL,
 	channel TEXT NOT NULL,
 	remote_ip TEXT NOT NULL,
+	answer TEXT NOT NULL DEFAULT '',
+	ttl INTEGER NOT NULL DEFAULT 0,
 	note TEXT NOT NULL DEFAULT '',
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS answer TEXT NOT NULL DEFAULT '';
+ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS ttl INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS dns_queries_webhook_created_idx ON dns_queries(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS dns_queries_created_idx ON dns_queries(created_at);
 
@@ -354,14 +358,18 @@ func (s *Store) DeleteAllWebhooks(ctx context.Context, ownerID int64) (int64, er
 	return res.RowsAffected()
 }
 
-func (s *Store) SetWebhookName(ctx context.Context, ownerID int64, slug string, name string) (Webhook, error) {
+const webhookColumns = `id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at`
+
+// setWebhookColumn writes one column and returns the full row. The column name
+// is a constant at every call site, never user input.
+func (s *Store) setWebhookColumn(ctx context.Context, ownerID int64, slug string, column string, value any) (Webhook, error) {
 	var webhook Webhook
 	err := s.db.QueryRowContext(ctx, `
 UPDATE webhooks
-SET display_name = $3, updated_at = now()
+SET `+column+` = $3, updated_at = now()
 WHERE owner_id = $1 AND slug = $2
-RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at
-`, ownerID, slug, name).Scan(
+RETURNING `+webhookColumns+`
+`, ownerID, slug, value).Scan(
 		&webhook.ID,
 		&webhook.Slug,
 		&webhook.Name,
@@ -378,58 +386,18 @@ RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, sha
 		&webhook.UpdatedAt,
 	)
 	return webhook, err
+}
+
+func (s *Store) SetWebhookName(ctx context.Context, ownerID int64, slug string, name string) (Webhook, error) {
+	return s.setWebhookColumn(ctx, ownerID, slug, "display_name", name)
 }
 
 func (s *Store) SetShareEnabled(ctx context.Context, ownerID int64, slug string, enabled bool) (Webhook, error) {
-	var webhook Webhook
-	err := s.db.QueryRowContext(ctx, `
-UPDATE webhooks
-SET share_enabled = $3, updated_at = now()
-WHERE owner_id = $1 AND slug = $2
-RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at
-`, ownerID, slug, enabled).Scan(
-		&webhook.ID,
-		&webhook.Slug,
-		&webhook.Name,
-		&webhook.OwnerID,
-		&webhook.ShareEnabled,
-		&webhook.TelegramEnabled,
-		&webhook.ShareNonce,
-		&webhook.ResponseBody,
-		&webhook.ResponseType,
-		&webhook.ResponseStatus,
-		&webhook.ResponseLocation,
-		&webhook.ResponseHeaders,
-		&webhook.CreatedAt,
-		&webhook.UpdatedAt,
-	)
-	return webhook, err
+	return s.setWebhookColumn(ctx, ownerID, slug, "share_enabled", enabled)
 }
 
 func (s *Store) SetTelegramEnabled(ctx context.Context, ownerID int64, slug string, enabled bool) (Webhook, error) {
-	var webhook Webhook
-	err := s.db.QueryRowContext(ctx, `
-UPDATE webhooks
-SET telegram_enabled = $3, updated_at = now()
-WHERE owner_id = $1 AND slug = $2
-RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at
-`, ownerID, slug, enabled).Scan(
-		&webhook.ID,
-		&webhook.Slug,
-		&webhook.Name,
-		&webhook.OwnerID,
-		&webhook.ShareEnabled,
-		&webhook.TelegramEnabled,
-		&webhook.ShareNonce,
-		&webhook.ResponseBody,
-		&webhook.ResponseType,
-		&webhook.ResponseStatus,
-		&webhook.ResponseLocation,
-		&webhook.ResponseHeaders,
-		&webhook.CreatedAt,
-		&webhook.UpdatedAt,
-	)
-	return webhook, err
+	return s.setWebhookColumn(ctx, ownerID, slug, "telegram_enabled", enabled)
 }
 
 func (s *Store) SetWebhookResponse(ctx context.Context, ownerID int64, slug string, body string, contentType string, statusCode int, location string, headers []ResponseHeader) (Webhook, error) {
@@ -839,7 +807,13 @@ RETURNING id, webhook_id, public_id, method, path, query_string, remote_ip, head
 }
 
 func (s *Store) DeleteRequest(ctx context.Context, webhookID int64, publicID string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM captured_requests WHERE webhook_id = $1 AND public_id = $2`, webhookID, publicID)
+	return s.deleteByPublicID(ctx, "captured_requests", webhookID, publicID)
+}
+
+// deleteByPublicID deletes one row of an owner-scoped interaction table. The
+// table name is a constant at every call site, never user input.
+func (s *Store) deleteByPublicID(ctx context.Context, table string, webhookID int64, publicID string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE webhook_id = $1 AND public_id = $2`, webhookID, publicID)
 	if err != nil {
 		return false, err
 	}

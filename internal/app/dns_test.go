@@ -127,7 +127,7 @@ func TestDNSIngestStoresAgainstChannel(t *testing.T) {
 		MaxBodyBytes: 4096,
 	}, store: store}
 
-	body := []byte(`{"qname":"x.` + webhook.Slug + `.oob.altperfect.com","qtype":"A","remote_ip":"203.0.113.9","channel":"` + webhook.Slug + `","public_id":"evt-1","at":"2026-12-12T17:21:53Z"}`)
+	body := []byte(`{"qname":"x.` + webhook.Slug + `.oob.altperfect.com","qtype":"A","remote_ip":"203.0.113.9","channel":"` + webhook.Slug + `","public_id":"evt-1","at":"2026-12-12T17:21:53Z","answer":"A 72.62.95.211","ttl":60}`)
 	req := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(string(body)))
 	req.Header.Set("X-DNSOOB-Signature", signBody(a.cfg.DNSSecret, body))
 	req.RemoteAddr = net.JoinHostPort("127.0.0.1", "5000")
@@ -144,6 +144,9 @@ func TestDNSIngestStoresAgainstChannel(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].QType != "A" || rows[0].RemoteIP != "203.0.113.9" {
 		t.Fatalf("unexpected rows: %+v", rows)
+	}
+	if rows[0].Answer != "A 72.62.95.211" || rows[0].TTL != 60 {
+		t.Fatalf("answer not stored: %+v", rows[0])
 	}
 
 	// Retry with the same source id must not duplicate.
