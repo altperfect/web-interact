@@ -24,11 +24,34 @@ func TestParseIpwhoLocation(t *testing.T) {
 	if loc.City != "Moscow" || loc.CountryCode != "RU" {
 		t.Fatalf("place = %q/%q, want Moscow/RU", loc.City, loc.CountryCode)
 	}
+	if loc.Country != "Russia" {
+		t.Fatalf("country = %q, want Russia", loc.Country)
+	}
 	if loc.ASN != "AS24638" {
 		t.Fatalf("asn = %q, want AS24638", loc.ASN)
 	}
 	if loc.Company != "Rambler Internet Holding LLC" {
 		t.Fatalf("company = %q", loc.Company)
+	}
+}
+
+func TestParseIpwhoLocationKeepsOnlyRealASNumbers(t *testing.T) {
+	cases := []struct {
+		asn  string
+		want string
+	}{
+		{"0", ""},
+		{"1", "AS1"},
+	}
+	for _, tc := range cases {
+		body := `{"success":true,"city":"Moscow","connection":{"asn":` + tc.asn + `,"org":"Local"}}`
+		loc, err := parseIpwhoLocation([]byte(body))
+		if err != nil {
+			t.Fatalf("parse asn %s: %v", tc.asn, err)
+		}
+		if loc.ASN != tc.want {
+			t.Fatalf("asn %s rendered as %q, want %q", tc.asn, loc.ASN, tc.want)
+		}
 	}
 }
 
@@ -154,8 +177,61 @@ func TestLookupRetriesAfterFailureCacheExpiry(t *testing.T) {
 	}
 }
 
+func TestClientLocationRendersFlagCityAndCountry(t *testing.T) {
+	cases := []struct {
+		name string
+		loc  ClientLocation
+		want string
+	}{
+		{"city and country", ClientLocation{City: "Moscow", Country: "Russia", CountryCode: "RU"}, "🇷🇺 Moscow, Russia"},
+		{"country without a city", ClientLocation{Country: "Russia", CountryCode: "RU"}, "🇷🇺 Russia"},
+		{"city without a country", ClientLocation{City: "Belgrade", Country: "Serbia", CountryCode: "RS"}, "🇷🇸 Belgrade, Serbia"},
+		{"city and code but no country name", ClientLocation{City: "Belgrade", CountryCode: "RS"}, "🇷🇸 Belgrade"},
+		{"no flag without a country code", ClientLocation{City: "Moscow", Country: "Russia"}, "Moscow, Russia"},
+		{"a code alone names no place", ClientLocation{CountryCode: "RU"}, ""},
+		{"lowercase code still reads as a country", ClientLocation{Country: "Serbia", CountryCode: "rs"}, "🇷🇸 Serbia"},
+		{"provider text is escaped", ClientLocation{City: "Saint_Petersburg", Country: "Russia", CountryCode: "RU"}, `🇷🇺 Saint\_Petersburg, Russia`},
+		{"nothing known", ClientLocation{}, ""},
+	}
+	for _, tc := range cases {
+		if got := tc.loc.locationLine(); got != tc.want {
+			t.Fatalf("%s: locationLine = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCountryFlagNeedsTwoLetters(t *testing.T) {
+	cases := []struct{ code, want string }{
+		{"RU", "🇷🇺"},
+		{"ru", "🇷🇺"},
+		{"RS", "🇷🇸"},
+		{"AZ", "🇦🇿"},
+		{"ZZ", "🇿🇿"},
+		{"A1", ""},
+		{"", ""},
+		{"R", ""},
+		{"RUS", ""},
+		{"R1", ""},
+	}
+	for _, tc := range cases {
+		if got := countryFlag(tc.code); got != tc.want {
+			t.Fatalf("countryFlag(%q) = %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}
+
+func TestParseIpinfoLocationKeepsTheCountryName(t *testing.T) {
+	loc, err := parseIpinfoLocation([]byte(`{"city":"Moscow","country":"RU","country_name":"Russia"}`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if loc.Country != "Russia" {
+		t.Fatalf("country = %q, want Russia", loc.Country)
+	}
+}
+
 func TestTelegramMetaIncludesGeolocation(t *testing.T) {
-	loc := &ClientLocation{City: "Moscow", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
+	loc := &ClientLocation{City: "Moscow", Country: "Russia", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
 	meta := telegramMetaLines(
 		protocolHTTP,
 		Webhook{Slug: "magnetic-meteor-ig"},
@@ -167,15 +243,22 @@ func TestTelegramMetaIncludesGeolocation(t *testing.T) {
 	)
 	want := []string{
 		"📡 *IP*: 81.19.83.232",
-		"🏢 *ASN*: Rambler Internet Holding LLC (AS24638)",
+		"📍 *Location*: 🇷🇺 Moscow, Russia",
+		"🏢 *Org*: Rambler Internet Holding LLC (AS24638)",
 	}
 	for _, line := range want {
 		if !strings.Contains(meta, line) {
 			t.Fatalf("meta is missing %q:\n%s", line, meta)
 		}
 	}
-	if strings.Index(meta, "*ASN*") < strings.Index(meta, "*IP*") {
-		t.Fatalf("the ASN line must follow the IP line:\n%s", meta)
+	if strings.Contains(meta, "*ASN*") {
+		t.Fatalf("the network line is called Org, not ASN:\n%s", meta)
+	}
+	ip := strings.Index(meta, "*IP*")
+	loca := strings.Index(meta, "*Location*")
+	org := strings.Index(meta, "*Org*")
+	if ip < 0 || loca < ip || org < loca {
+		t.Fatalf("line order must be IP, Location, Org:\n%s", meta)
 	}
 }
 
@@ -200,7 +283,7 @@ func TestTelegramMessagesCarryLocationIntoFirstChunk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loc := &ClientLocation{City: "Moscow", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
+	loc := &ClientLocation{City: "Moscow", Country: "Russia", CountryCode: "RU", ASN: "AS24638", Company: "Rambler Internet Holding LLC"}
 	messages := buildTelegramRequestMessages(
 		Webhook{Slug: "magnetic-meteor-ig"},
 		CapturedRequest{Method: "GET", Path: "/at/magnetic-meteor-ig/collect", RemoteIP: "81.19.83.232", Headers: headers, CreatedAt: time.Now()},
@@ -211,13 +294,13 @@ func TestTelegramMessagesCarryLocationIntoFirstChunk(t *testing.T) {
 	if len(messages) != 1 {
 		t.Fatalf("message count = %d, want 1", len(messages))
 	}
-	for _, line := range []string{"📡 *IP*: 81.19.83.232", "🏢 *ASN*: Rambler Internet Holding LLC (AS24638)"} {
+	for _, line := range []string{"📡 *IP*: 81.19.83.232", "📍 *Location*: 🇷🇺 Moscow, Russia", "🏢 *Org*: Rambler Internet Holding LLC (AS24638)"} {
 		if !strings.Contains(messages[0], line) {
 			t.Fatalf("message is missing %q:\n%s", line, messages[0])
 		}
 	}
-	if strings.Contains(messages[0], "*Location*") {
-		t.Fatalf("the standard template carries no location line:\n%s", messages[0])
+	if !strings.Contains(messages[0], "📍 *Location*: 🇷🇺 Moscow, Russia") {
+		t.Fatalf("the location line must ride along with the request:\n%s", messages[0])
 	}
 	if strings.Contains(messages[0], "Part ") {
 		t.Fatalf("a single-message notification must not be labelled a part:\n%s", messages[0])
@@ -366,7 +449,7 @@ func TestBuildTelegramRequestMessagesLabelsParts(t *testing.T) {
 	if len(messages) < 2 {
 		t.Fatalf("message count = %d, want the body split across parts", len(messages))
 	}
-	if !strings.Contains(messages[0], fmt.Sprintf("Part 1/%d", len(messages))) || !strings.Contains(messages[0], "*ASN*: AS24638") {
+	if !strings.Contains(messages[0], fmt.Sprintf("Part 1/%d", len(messages))) || !strings.Contains(messages[0], "*Org*: AS24638") {
 		t.Fatalf("first part lacks its label or the geolocation:\n%.200s", messages[0])
 	}
 	if !strings.HasPrefix(messages[1], fmt.Sprintf("🌐 HTTP // magnetic-meteor-ig\nPart 2/%d\n\n", len(messages))) {
