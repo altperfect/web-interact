@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
+	"time"
 )
 
 // TEST_DATABASE_URL must point to a disposable PostgreSQL database.
@@ -27,6 +29,9 @@ func TestRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Public IDs are unique across the whole table, so each run needs its own
+	// prefix or the second run on the same database collides with the first.
+	tag := fmt.Sprintf("%d", time.Now().UnixNano())
 	owner, err := store.EnsureOwner(ctx, "retention-test")
 	if err != nil {
 		t.Fatal(err)
@@ -51,21 +56,21 @@ func TestRetention(t *testing.T) {
 	for _, w := range []Webhook{inactive, active, deletedRequest, legacy, settings} {
 		exec("UPDATE webhooks SET created_at = now() - interval '40 days', updated_at = now() - interval '40 days' WHERE id = $1", w.ID)
 	}
-	old := capture(inactive, "old")
+	old := capture(inactive, tag+"-old")
 	exec("UPDATE captured_requests SET created_at = now() - interval '40 days' WHERE id = $1", old.ID)
 	exec("UPDATE webhooks SET updated_at = now() - interval '40 days' WHERE id = $1", inactive.ID)
-	capture(active, "active")
-	removed := capture(deletedRequest, "removed")
+	capture(active, tag+"-active")
+	removed := capture(deletedRequest, tag+"-removed")
 	if _, err := store.DeleteRequest(ctx, deletedRequest.ID, removed.PublicID); err != nil {
 		t.Fatal(err)
 	}
-	capture(legacy, "legacy")
+	capture(legacy, tag+"-legacy")
 	exec("UPDATE webhooks SET updated_at = now() - interval '40 days' WHERE id = $1", legacy.ID)
 	if _, err := store.SetWebhookName(ctx, owner.ID, settings.Slug, "renamed"); err != nil {
 		t.Fatal(err)
 	}
 	// A failed capture must not refresh activity.
-	if _, err := store.CreateRequest(ctx, RequestInput{WebhookID: inactive.ID, PublicID: "active", Body: []byte{}}); err == nil {
+	if _, err := store.CreateRequest(ctx, RequestInput{WebhookID: inactive.ID, PublicID: tag + "-active", Body: []byte{}}); err == nil {
 		t.Fatal("expected duplicate public ID to fail")
 	}
 	for i := 0; i < 2; i++ {
