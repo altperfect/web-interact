@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -228,5 +229,62 @@ func openDNSTestStore(t *testing.T) (*Store, context.Context) {
 	if err := store.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The disposable database survives between runs; rows keyed by fixed
+	// source/public ids would otherwise collide and hide inserts.
+	if _, err := store.db.ExecContext(ctx, `TRUNCATE dns_queries, captured_requests RESTART IDENTITY`); err != nil {
+		t.Fatal(err)
+	}
 	return store, ctx
+}
+
+// A share page must be able to read DNS interactions; the token that guards it
+// is the same one that guards the HTTP requests.
+func TestShareAPIListsDNSQueries(t *testing.T) {
+	store, ctx := openDNSTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "share-dns")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	if _, err := store.SetShareEnabled(ctx, owner.ID, webhook.Slug, true); err != nil {
+		t.Fatalf("share: %v", err)
+	}
+	if _, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "share-1",
+		QName:     "tok1." + webhook.Slug + ".oob.test",
+		QType:     "A",
+		Channel:   webhook.Slug,
+		RemoteIP:  "198.51.100.4",
+	}); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+
+	app := New(Config{AppSecret: []byte("0123456789abcdef0123456789abcdef"), DNSZone: "oob.test"}, store)
+	fresh, err := store.GetWebhookBySlug(ctx, webhook.Slug)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	token := app.shareToken(fresh)
+
+	rec := httptest.NewRecorder()
+	app.handleShareAPI(rec, httptest.NewRequest(http.MethodGet, "/api/share/"+webhook.Slug+"/dns?id="+token, nil), []string{webhook.Slug, "dns"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Queries []struct {
+			PublicID string `json:"publicId"`
+			QName    string `json:"qName"`
+		} `json:"queries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(body.Queries) != 1 || body.Queries[0].QName != "tok1."+webhook.Slug+".oob.test" {
+		t.Fatalf("unexpected payload: %s", rec.Body.String())
+	}
 }

@@ -701,6 +701,24 @@ func (a *App) handleShareAPI(w http.ResponseWriter, r *http.Request, parts []str
 		})
 		return
 	}
+	if len(parts) == 2 && parts[1] == "dns" {
+		queries, err := a.store.ListDNSQueries(r.Context(), webhook.ID, limitFromRequest(r))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load dns queries")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queries": queries})
+		return
+	}
+	if len(parts) == 3 && parts[1] == "dns" && validatePublicID(parts[2]) {
+		query, err := a.store.GetDNSQuery(r.Context(), webhook.ID, parts[2])
+		if err != nil {
+			writeSQLError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"query": query})
+		return
+	}
 	writeError(w, http.StatusNotFound, "not found")
 }
 
@@ -1373,28 +1391,27 @@ func validateSlug(slug string) bool {
 }
 
 func normalizeWebhookDisplayName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return "", errors.New("webhook name is required")
-	}
-	if utf8.RuneCountInString(name) > maxWebhookNameRunes {
-		return "", fmt.Errorf("webhook name must be at most %d symbols", maxWebhookNameRunes)
-	}
-	if containsForbiddenTextControl(name, false) {
-		return "", errors.New("webhook name contains invalid characters")
-	}
-	return name, nil
+	return normalizeLabel("webhook name", name, maxWebhookNameRunes, false, false)
 }
 
 func normalizeRequestNote(note string) (string, error) {
-	note = strings.TrimSpace(note)
-	if utf8.RuneCountInString(note) > maxRequestNoteRunes {
-		return "", fmt.Errorf("request note must be at most %d symbols", maxRequestNoteRunes)
+	return normalizeLabel("request note", note, maxRequestNoteRunes, true, true)
+}
+
+// normalizeLabel trims and validates free text that is shown to other people:
+// a length ceiling and no control characters.
+func normalizeLabel(field, value string, maxRunes int, emptyAllowed, allowWhitespace bool) (string, error) {
+	value = strings.TrimSpace(value)
+	if !emptyAllowed && value == "" {
+		return "", fmt.Errorf("%s is required", field)
 	}
-	if containsForbiddenTextControl(note, true) {
-		return "", errors.New("request note contains invalid characters")
+	if utf8.RuneCountInString(value) > maxRunes {
+		return "", fmt.Errorf("%s must be at most %d symbols", field, maxRunes)
 	}
-	return note, nil
+	if containsForbiddenTextControl(value, allowWhitespace) {
+		return "", fmt.Errorf("%s contains invalid characters", field)
+	}
+	return value, nil
 }
 
 func containsForbiddenTextControl(value string, allowWhitespace bool) bool {

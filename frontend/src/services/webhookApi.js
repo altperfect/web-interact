@@ -79,12 +79,18 @@ export function getRequest(slug, requestId, { shareMode = false, shareToken = ''
   return api(path)
 }
 
-export function listDNSQueries(slug) {
-  return api(`/api/webhooks/${slug}/dns`)
+export function listDNSQueries(slug, { shareMode = false, shareToken = '' } = {}) {
+  const path = shareMode
+    ? `/api/share/${slug}/dns?id=${encodeURIComponent(shareToken)}`
+    : `/api/webhooks/${slug}/dns`
+  return api(path)
 }
 
-export function getDNSQuery(slug, publicId) {
-  return api(`/api/webhooks/${slug}/dns/${publicId}`)
+export function getDNSQuery(slug, publicId, { shareMode = false, shareToken = '' } = {}) {
+  const path = shareMode
+    ? `/api/share/${slug}/dns/${publicId}?id=${encodeURIComponent(shareToken)}`
+    : `/api/webhooks/${slug}/dns/${publicId}`
+  return api(path)
 }
 
 export function updateDNSNote(slug, publicId, note, session) {
