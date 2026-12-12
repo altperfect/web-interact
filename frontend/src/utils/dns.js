@@ -83,6 +83,20 @@ export function dnsRailLabel(qName, slug, zone) {
   return (qName || '').replace(/\.$/, '')
 }
 
+// dnsAnswerText is the response section of a captured query: the records the
+// resolver returned, already carrying their owner name. The question is shown
+// by the Question section, so it is not repeated here.
+export function dnsAnswerText(query) {
+  if (!query) return ''
+  if (!query.answer) return ';; NOERROR, no records of this type'
+  const ttl = query.ttl ? `${query.ttl} ` : ''
+  const lines = [';; ANSWER SECTION:']
+  for (const record of query.answer.split('\n')) {
+    lines.push(`${query.qName}. ${ttl}IN ${record}`)
+  }
+  return lines.join('\n')
+}
+
 // splitDNSName splits a captured qname into the operator payload and the
 // channel suffix, so the list can emphasise the part that carries data.
 export function splitDNSName(qName, slug, zone) {
