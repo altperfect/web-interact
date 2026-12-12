@@ -786,7 +786,10 @@ const selectedSoundEnabled = computed(() => {
 })
 
 const requestCountLabel = computed(() => {
-  const count = requests.value.length || selectedWebhook.value?.requestCount || 0
+  // DNS rows live beside the HTTP ones, so the count adds both; a loaded list
+  // wins over the server total because it is what the panel shows right now.
+  const loaded = requests.value.length + dnsQueries.value.length
+  const count = loaded || selectedWebhook.value?.requestCount || 0
   return `${count} ${count === 1 ? 'request' : 'requests'}`
 })
 

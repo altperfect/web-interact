@@ -291,3 +291,51 @@ func TestShareAPIListsDNSQueries(t *testing.T) {
 		t.Fatalf("unexpected payload: %s", rec.Body.String())
 	}
 }
+
+// A webhook's request count is one number for both protocols; a DNS-only
+// webhook must not read "0 requests".
+func TestWebhookCountIncludesDNSQueries(t *testing.T) {
+	store, ctx := openDNSTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "dns-count")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	if _, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "count-1",
+		QName:     "tok1." + webhook.Slug + ".oob.test",
+		QType:     "A",
+		Channel:   webhook.Slug,
+		RemoteIP:  "198.51.100.9",
+		Answer:    "A 203.0.113.9",
+		TTL:       60,
+	}); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+
+	got, err := store.GetWebhookForOwner(ctx, owner.ID, webhook.Slug)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.RequestCount != 1 || got.LastRequestAt == nil {
+		t.Fatalf("count=%d last=%v, want 1 and a timestamp", got.RequestCount, got.LastRequestAt)
+	}
+
+	list, err := store.ListWebhooks(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var found bool
+	for _, item := range list {
+		if item.ID == webhook.ID {
+			found = item.RequestCount == 1 && item.LastRequestAt != nil
+		}
+	}
+	if !found {
+		t.Fatalf("list=%+v, want %s with count 1", list, webhook.Slug)
+	}
+}
