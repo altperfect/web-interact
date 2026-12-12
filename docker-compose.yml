@@ -13,6 +13,8 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-true}
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       MAX_BODY_BYTES: ${MAX_BODY_BYTES:-2097152}
+      DNS_ZONE: ${DNS_ZONE:-}
+      DNSOOB_SECRET: ${DNSOOB_SECRET:-}
     ports:
       - "${APP_PORT:-8080}:8080"
 
