@@ -192,7 +192,7 @@
             <span class="request-method" :class="{ 'is-dns': request.protocol === 'dns' }">{{ request.method }}</span>
             <span class="request-path">
               <span v-if="request.protocol === 'dns'">
-                <span>{{ request.payloadLabel || request.target }}</span><span v-if="request.zoneSuffix" class="request-path-suffix">{{ request.zoneSuffix }}</span>
+                <span>{{ request.payloadLabel || request.target }}</span>
               </span>
               <span v-else>{{ formatRequestPath(request, selectedWebhook?.slug || '') }}</span>
             </span>

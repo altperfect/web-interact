@@ -112,35 +112,58 @@
               <Trash2 :size="15" :stroke-width="1.85" aria-hidden="true" />
             </button>
           </div>
+          <ClientInfoBlock :info="clientInfo" />
         </header>
 
-        <p class="detail-origin">
+        <p class="request-origin">
           From IP <span>{{ selectedDns.remoteIp }}</span> at <span>{{ formatReadableDate(selectedDns.createdAt) }}</span>
         </p>
 
-        <section class="detail-section">
-          <h3>Question</h3>
-          <pre class="dns-question">;; QUESTION SECTION:
-;{{ selectedDns.qName }}. IN {{ selectedDns.qType }}</pre>
-          <p class="dns-hint">
-            Answered authoritatively by dnsoob with TTL 60. Only the question and the client are stored; the answer itself is not.
-          </p>
-        </section>
+        <div class="headers-list">
+          <div class="section-label">Question</div>
+          <div class="header-row">
+            <span class="header-name-copy">name</span>
+            <code
+              class="copyable-cell header-value-copy"
+              role="button"
+              tabindex="0"
+              title="Copy query name"
+              :class="{ copied: copiedTarget === 'dns-qname' }"
+              @click="copy(selectedDns.qName, 'dns-qname')"
+              @keydown.enter.prevent="copy(selectedDns.qName, 'dns-qname')"
+              @keydown.space.prevent="copy(selectedDns.qName, 'dns-qname')"
+            >{{ selectedDns.qName }}</code>
+          </div>
+          <div class="header-row">
+            <span class="header-name-copy">type</span>
+            <code class="copyable-cell header-value-copy">{{ selectedDns.qType }} IN</code>
+          </div>
+        </div>
 
-        <section v-if="selectedDnsDecoded.length" class="detail-section">
-          <h3>Payload</h3>
-          <p class="dns-payload-label">{{ selectedDns.payloadLabel }}</p>
-          <ul class="dns-decoded">
-            <li v-for="item in selectedDnsDecoded" :key="item.encoding">
-              <span class="dns-encoding">{{ item.encoding }}</span>
-              <code>{{ item.value }}</code>
-            </li>
-          </ul>
-        </section>
+        <div v-if="selectedDnsDecoded.length" class="headers-list">
+          <div class="section-label">Payload</div>
+          <div v-for="item in selectedDnsDecoded" :key="item.encoding" class="header-row">
+            <span class="header-name-copy">{{ item.encoding }}</span>
+            <code class="copyable-cell header-value-copy">{{ item.value }}</code>
+          </div>
+        </div>
 
-        <section v-if="selectedDns.note" class="detail-section">
-          <h3>Note</h3>
+        <div v-if="selectedDns.note" class="headers-list">
+          <div class="section-label">Note</div>
           <p class="dns-note">{{ selectedDns.note }}</p>
+        </div>
+
+        <section class="response-viewer" aria-label="Response sent to client">
+          <div class="response-viewer-head">
+            <div class="section-label">Response</div>
+            <button class="body-copy-button" type="button" title="Copy response" @click="copy(dnsResponseText, 'dns-response')">
+              <Transition name="icon-fade" mode="out-in">
+                <Check v-if="copiedTarget === 'dns-response'" key="dns-response-check" :size="14" :stroke-width="1.9" aria-hidden="true" />
+                <Copy v-else key="dns-response-copy" :size="14" :stroke-width="1.85" aria-hidden="true" />
+              </Transition>
+            </button>
+          </div>
+          <textarea class="response-textarea" :value="dnsResponseText" readonly spellcheck="false"></textarea>
         </section>
       </section>
 
@@ -206,38 +229,7 @@
               <Trash2 :size="15" :stroke-width="1.85" aria-hidden="true" />
             </button>
           </div>
-          <div v-if="clientInfo" class="client-block">
-            <div class="client-row">
-              <span class="client-row-label">Location</span>
-              <span class="client-location">
-                <span v-if="clientInfo.flag" class="client-flag" :title="clientInfo.country">{{ clientInfo.flag }}</span>
-                <span>{{ clientLocation }}</span>
-              </span>
-            </div>
-            <div v-if="clientInfo.asn" class="client-row">
-              <span class="client-row-label">ASN</span>
-              <button
-                class="client-asn"
-                type="button"
-                aria-haspopup="dialog"
-                :aria-expanded="clientAsnOpen"
-                @click.stop="clientAsnOpen = !clientAsnOpen"
-                @keydown.escape.prevent="clientAsnOpen = false"
-              >
-                {{ clientInfo.asn }}
-              </button>
-            </div>
-            <div v-if="clientAsnOpen && clientInfo.asn" class="client-popover" role="dialog" @click.stop>
-              <div class="client-popover-row">
-                <span class="client-row-label">ASN</span>
-                <span class="client-popover-value client-popover-mono">{{ clientInfo.asn }}</span>
-              </div>
-              <div v-if="clientInfo.company" class="client-popover-row">
-                <span class="client-row-label">Company</span>
-                <span class="client-popover-value">{{ clientInfo.company }}</span>
-              </div>
-            </div>
-          </div>
+          <ClientInfoBlock :info="clientInfo" />
         </header>
 
         <p class="request-origin">
@@ -470,6 +462,7 @@ import {
   Trash2
 } from '@lucide/vue'
 import AppSidebar from '../components/layout/AppSidebar.vue'
+import ClientInfoBlock from '../components/ClientInfoBlock.vue'
 import SearchModal from '../components/modals/SearchModal.vue'
 import RenameWebhookModal from '../components/modals/RenameWebhookModal.vue'
 import RequestNoteModal from '../components/modals/RequestNoteModal.vue'
@@ -503,7 +496,6 @@ import {
   CLIENT_PROVIDERS,
   isPrivateAddress,
   localClientInfo,
-  locationLabel,
   parseClientInfo,
   readCachedClientInfo,
   writeCachedClientInfo
@@ -545,6 +537,22 @@ const dnsQueries = ref([])
 const kinds = ref({ http: true, dns: true })
 const selectedDns = computed(() => (selectedRequest.value?.protocol === 'dns' ? selectedRequest.value : null))
 const selectedDnsDecoded = computed(() => (selectedDns.value ? decodeDNSPayload(selectedDns.value.payloadLabel) : []))
+// The reply as a dig user reads it: what we answered, or why nothing came back.
+const dnsResponseText = computed(() => {
+  const query = selectedDns.value
+  if (!query) return ''
+  const lines = [';; QUESTION SECTION:', `;${query.qName}. IN ${query.qType}`]
+  if (!query.answer) {
+    lines.push('', ';; ANSWER SECTION:', ';; NOERROR, no records of this type')
+    return lines.join('\n')
+  }
+  const ttl = query.ttl ? `${query.ttl} ` : ''
+  lines.push('', ';; ANSWER SECTION:')
+  for (const record of query.answer.split('\n')) {
+    lines.push(`${query.qName}. ${ttl}IN ${record}`)
+  }
+  return lines.join('\n')
+})
 const visibleRequests = computed(() => {
   const items = [
     ...(kinds.value.http ? requests.value : []),
@@ -575,6 +583,8 @@ function dnsToRequest(query) {
     qName: name,
     payloadLabel: payload,
     zoneSuffix: suffix,
+    answer: query.answer || '',
+    ttl: query.ttl || 0,
     remoteIp: query.remoteIp,
     note: query.note,
     createdAt: query.createdAt,
@@ -671,8 +681,6 @@ watch(() => selectedRequest.value?.id, () => {
 })
 
 const clientInfo = ref(null)
-const clientAsnOpen = ref(false)
-const clientLocation = computed(() => locationLabel(clientInfo.value))
 const clientLookups = new Map()
 
 function clientStorage() {
@@ -699,7 +707,6 @@ async function fetchClientInfo(ip) {
 
 async function loadClientInfo(ip) {
   clientInfo.value = null
-  clientAsnOpen.value = false
   if (!ip) return
 
   if (isPrivateAddress(ip)) {
@@ -1686,7 +1693,6 @@ function toggleSelector() {
 function closeMenus() {
   actionMenuOpen.value = false
   selectorOpen.value = false
-  clientAsnOpen.value = false
   hideRequestNoteTooltip()
 }
 
