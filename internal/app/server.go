@@ -109,6 +109,7 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(candidate, staticRoot+string(os.PathSeparator)) {
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 				setStaticContentType(w, candidate)
+				setStaticCache(w, requested)
 				http.ServeFile(w, r, candidate)
 				return
 			}
@@ -121,7 +122,21 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	setStaticCache(w, requested)
 	http.ServeFile(w, r, indexPath)
+}
+
+// setStaticCache lets the browser keep the hashed bundles forever but never
+// trusts a cached index: the index is what names the current bundle, and a
+// stale one silently pins the whole console to a previous build.
+func setStaticCache(w http.ResponseWriter, requested string) {
+	for _, prefix := range []string{"assets/", "fonts/", "img/"} {
+		if strings.HasPrefix(requested, prefix) {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			return
+		}
+	}
+	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 }
 
 func setStaticContentType(w http.ResponseWriter, path string) {
