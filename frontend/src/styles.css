@@ -2098,65 +2098,8 @@ button:disabled {
   }
 }
 
-/* DNS detail: question block, payload label and decodings. */
-.dns-question {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(52, 52, 48, 0.02);
-  color: #2f3130;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.dns-hint {
-  margin: 8px 0 0;
-  color: var(--subtle);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.dns-payload-label {
-  margin: 0 0 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  color: #2f3130;
-  word-break: break-all;
-}
-
-.dns-decoded {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 6px;
-}
-
-.dns-decoded li {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.dns-encoding {
-  flex: 0 0 auto;
-  color: var(--subtle);
-  font-size: 11px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.dns-decoded code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
+/* DNS detail: the note keeps the request-note rhythm; everything else uses
+   the header-row idiom the HTTP detail already established. */
 .dns-note {
   margin: 0;
   white-space: pre-wrap;
