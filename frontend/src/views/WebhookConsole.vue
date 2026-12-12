@@ -121,71 +121,29 @@
 
         <div class="headers-list">
           <div class="section-label">Question</div>
-          <div class="header-row">
+          <div v-for="field in dnsQuestionFields(selectedDns)" :key="field.key" class="header-row">
             <span
               class="copyable-cell header-name-copy"
               role="button"
               tabindex="0"
               title="Copy field name"
-              :class="{ copied: copiedTarget === 'field-name' }"
-              @click="copy('name', 'field-name')"
-              @keydown.enter.prevent="copy('name', 'field-name')"
-              @keydown.space.prevent="copy('name', 'field-name')"
-            >name</span>
+              :class="{ copied: copiedTarget === 'field-' + field.key }"
+              @click="copy(field.label, 'field-' + field.key)"
+              @keydown.enter.prevent="copy(field.label, 'field-' + field.key)"
+              @keydown.space.prevent="copy(field.label, 'field-' + field.key)"
+            >{{ field.label }}</span>
             <code
+              v-if="field.value"
               class="copyable-cell header-value-copy"
               role="button"
               tabindex="0"
-              title="Copy query name"
-              :class="{ copied: copiedTarget === 'dns-qname' }"
-              @click="copy(selectedDns.qName, 'dns-qname')"
-              @keydown.enter.prevent="copy(selectedDns.qName, 'dns-qname')"
-              @keydown.space.prevent="copy(selectedDns.qName, 'dns-qname')"
-            >{{ selectedDns.qName }}</code>
-          </div>
-          <div class="header-row">
-            <span
-              class="copyable-cell header-name-copy"
-              role="button"
-              tabindex="0"
-              title="Copy field name"
-              :class="{ copied: copiedTarget === 'field-type' }"
-              @click="copy('type', 'field-type')"
-              @keydown.enter.prevent="copy('type', 'field-type')"
-              @keydown.space.prevent="copy('type', 'field-type')"
-            >type</span>
-            <code
-              class="copyable-cell header-value-copy"
-              role="button"
-              tabindex="0"
-              title="Copy query type"
-              :class="{ copied: copiedTarget === 'dns-type' }"
-              @click="copy(`${selectedDns.qType} IN`, 'dns-type')"
-              @keydown.enter.prevent="copy(`${selectedDns.qType} IN`, 'dns-type')"
-              @keydown.space.prevent="copy(`${selectedDns.qType} IN`, 'dns-type')"
-            >{{ selectedDns.qType }} IN</code>
-          </div>
-          <div class="header-row">
-            <span
-              class="copyable-cell header-name-copy"
-              role="button"
-              tabindex="0"
-              title="Copy field name"
-              @click="copy('payload', 'field-payload')"
-              @keydown.enter.prevent="copy('payload', 'field-payload')"
-              @keydown.space.prevent="copy('payload', 'field-payload')"
-            >payload</span>
-            <code
-              v-if="selectedDns.payloadName"
-              class="copyable-cell header-value-copy"
-              role="button"
-              tabindex="0"
-              title="Copy payload label"
-              @click="copy(selectedDns.payloadName, 'dns-payload')"
-              @keydown.enter.prevent="copy(selectedDns.payloadName, 'dns-payload')"
-              @keydown.space.prevent="copy(selectedDns.payloadName, 'dns-payload')"
-            >{{ selectedDns.payloadName }}</code>
-            <code v-else class="copyable-cell header-value-copy is-empty" title="A bare host carries no payload">&mdash;</code>
+              :title="field.title"
+              :class="{ copied: copiedTarget === 'question-' + field.key }"
+              @click="copy(field.value, 'question-' + field.key)"
+              @keydown.enter.prevent="copy(field.value, 'question-' + field.key)"
+              @keydown.space.prevent="copy(field.value, 'question-' + field.key)"
+            >{{ field.value }}</code>
+            <code v-else class="copyable-cell header-value-copy is-empty" title="Nothing to copy">&mdash;</code>
           </div>
         </div>
 
@@ -555,7 +513,7 @@ import {
   headerValueText
 } from '../utils/requestFormatting'
 import { ownerRootPath, parseRoute, requestDetailPath, shareWebhookPath } from '../utils/route'
-import { decodeDNSPayload, dnsAnswerText, dnsRailLabel, splitDNSName } from '../utils/dns'
+import { decodeDNSPayload, dnsAnswerText, dnsQuestionFields, dnsRailLabel, splitDNSName } from '../utils/dns'
 import { countNewInteractions, hasNewInteraction, pickInitialInteraction } from '../utils/interactionFeed'
 import { describeQuery, parseRequestTarget } from '../utils/requestTarget'
 import {
