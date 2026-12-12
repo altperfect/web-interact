@@ -156,6 +156,29 @@ func TestDNSIngestStoresAgainstChannel(t *testing.T) {
 		t.Fatalf("retry duplicated the row: %d", len(rows))
 	}
 
+	// The bare host itself belongs to the channel, like the HTTP capture host.
+	bare := []byte(`{"qname":"` + webhook.Slug + `.oob.altperfect.com","qtype":"A","remote_ip":"203.0.113.10","channel":"` + webhook.Slug + `","public_id":"evt-3","at":"2026-12-12T17:22:30Z","answer":"A 72.62.95.211","ttl":60}`)
+	req3 := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(string(bare)))
+	req3.Header.Set("X-DNSOOB-Signature", signBody(a.cfg.DNSSecret, bare))
+	rec3 := httptest.NewRecorder()
+	a.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusNoContent {
+		t.Fatalf("bare host status = %d body=%s", rec3.Code, rec3.Body.String())
+	}
+	if rows, _ = store.ListDNSQueries(ctx, webhook.ID, 10); len(rows) != 2 {
+		t.Fatalf("bare host not stored: %d rows", len(rows))
+	}
+
+	// A neighbour's name is not this channel's business.
+	foreign := []byte(`{"qname":"x.other-slug.oob.altperfect.com","qtype":"A","remote_ip":"203.0.113.11","channel":"` + webhook.Slug + `","public_id":"evt-4","at":"2026-12-12T17:23:00Z"}`)
+	req4 := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(string(foreign)))
+	req4.Header.Set("X-DNSOOB-Signature", signBody(a.cfg.DNSSecret, foreign))
+	rec4 := httptest.NewRecorder()
+	a.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusAccepted {
+		t.Fatalf("foreign subtree status = %d, want 202", rec4.Code)
+	}
+
 	// Unknown channel: accepted but dropped.
 	unknown := []byte(`{"qname":"x.nosuch.oob.altperfect.com","qtype":"A","remote_ip":"203.0.113.9","channel":"nosuch","public_id":"evt-2","at":"2026-12-12T17:22:00Z"}`)
 	req2 := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(string(unknown)))
