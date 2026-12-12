@@ -165,10 +165,32 @@
               @keydown.space.prevent="copy(`${selectedDns.qType} IN`, 'dns-type')"
             >{{ selectedDns.qType }} IN</code>
           </div>
+          <div class="header-row">
+            <span
+              class="copyable-cell header-name-copy"
+              role="button"
+              tabindex="0"
+              title="Copy field name"
+              @click="copy('payload', 'field-payload')"
+              @keydown.enter.prevent="copy('payload', 'field-payload')"
+              @keydown.space.prevent="copy('payload', 'field-payload')"
+            >payload</span>
+            <code
+              v-if="selectedDns.payloadName"
+              class="copyable-cell header-value-copy"
+              role="button"
+              tabindex="0"
+              title="Copy payload label"
+              @click="copy(selectedDns.payloadName, 'dns-payload')"
+              @keydown.enter.prevent="copy(selectedDns.payloadName, 'dns-payload')"
+              @keydown.space.prevent="copy(selectedDns.payloadName, 'dns-payload')"
+            >{{ selectedDns.payloadName }}</code>
+            <code v-else class="copyable-cell header-value-copy is-empty" title="A bare host carries no payload">&mdash;</code>
+          </div>
         </div>
 
         <div v-if="selectedDnsDecoded.length" class="headers-list">
-          <div class="section-label">Payload</div>
+          <div class="section-label">Decoded payload</div>
           <div v-for="item in selectedDnsDecoded" :key="item.encoding" class="header-row">
             <span
               class="copyable-cell header-name-copy"
@@ -607,7 +629,7 @@ function dnsZone() {
 function dnsToRequest(query) {
   const slug = selectedWebhook.value?.slug || ''
   const zone = dnsZone()
-  const { suffix, name } = splitDNSName(query.qName, slug, zone)
+  const { payload, suffix, name } = splitDNSName(query.qName, slug, zone)
   return {
     id: query.publicId,
     protocol: 'dns',
@@ -616,6 +638,7 @@ function dnsToRequest(query) {
     target: name,
     qName: name,
     payloadLabel: dnsRailLabel(query.qName, slug, zone),
+    payloadName: payload,
     zoneSuffix: suffix,
     answer: query.answer || '',
     ttl: query.ttl || 0,
