@@ -290,24 +290,18 @@ function toggleHelp() {
   else openHelp()
 }
 
-// A click anywhere outside the panel dismisses it, the way a menu closes, so
-// the card never keeps a stale layer under the cursor.
-function onPointerDown(event) {
-  if (!helpOpen.value || !helpPanel.value) return
-  if (!helpPanel.value.contains(event.target)) closeHelp()
-}
-
+// No outside-click dismissal: the guide replaces the body rather than floating
+// over it, so there is no layer to click out of. A pointerdown handler here also
+// closed the guide before the toggle's own click landed, which reopened it.
 function onKeydown(event) {
   if (event.key === 'Escape' && helpOpen.value) closeHelp()
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', onPointerDown)
   document.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onPointerDown)
   document.removeEventListener('keydown', onKeydown)
 })
 
