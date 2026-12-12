@@ -1125,6 +1125,12 @@ h2 {
   color: #45556a;
 }
 
+/* A field with nothing in it reads quieter than a value you can copy. */
+.header-value-copy.is-empty {
+  color: #9aa0a6;
+  cursor: default;
+}
+
 .header-value-copy:hover,
 .header-value-copy:focus-visible {
   background: rgba(226, 228, 225, 0.55);
