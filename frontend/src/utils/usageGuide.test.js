@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { responseGuide } from './responseHelp.js'
+import { responseGuide, searchPrefixes, stripSearchPrefix, usageGuideForSearch } from './usageGuide.js'
 
 test('each pane has a guide with a title, an intro, and at least three entries', () => {
   for (const pane of ['http', 'dns']) {
@@ -50,4 +50,43 @@ test('no guide uses a middot separator or an em dash', () => {
     assert.ok(!text.includes('·'), `${pane} guide uses a middot`)
     assert.ok(!text.includes('—'), `${pane} guide uses an em dash`)
   }
+})
+
+// The chips and the guide are two views of one list: a chip that names a filter
+// the guide never explains is a promise the console does not keep.
+test('every filter chip names a filter the guide explains', () => {
+  const terms = usageGuideForSearch().entries.map((entry) => entry.term)
+  for (const prefix of searchPrefixes) {
+    assert.ok(
+      terms.some((term) => term.startsWith(prefix)),
+      `${prefix} has no entry in the search guide`
+    )
+  }
+})
+
+test('the search guide is a filter list, not prose about searching', () => {
+  const guide = usageGuideForSearch()
+  assert.equal(guide.title, undefined, 'the search guide grew a title')
+  assert.equal(guide.intro, undefined, 'the search guide grew an intro')
+  const text = guide.entries.map((entry) => `${entry.term} ${entry.text}`).join(' ')
+  assert.ok(!text.includes('both feeds'), 'the search guide still talks about feeds')
+  assert.ok(!text.includes('~'), 'the search guide still explains a tilde')
+  assert.ok(!text.includes('·'), 'the search guide uses a middot')
+  assert.ok(!text.includes('—'), 'the search guide uses an em dash')
+})
+
+test('the search guide names the fields the server reads', () => {
+  const terms = usageGuideForSearch().entries.map((entry) => entry.term).join(' ')
+  for (const prefix of ['ua:', 'body:', 'ip:', 'type:']) {
+    assert.ok(terms.includes(prefix), `the guide never names ${prefix}`)
+  }
+})
+
+test('a chip narrows what is typed instead of replacing it', () => {
+  assert.equal(stripSearchPrefix('sqlmap'), 'sqlmap')
+  assert.equal(stripSearchPrefix('ua:sqlmap'), 'sqlmap')
+  assert.equal(stripSearchPrefix('UA:Sqlmap/1.7'), 'Sqlmap/1.7')
+  assert.equal(stripSearchPrefix('body:'), '')
+  assert.equal(stripSearchPrefix('  ip:203.0.113.7  '), '203.0.113.7')
+  assert.equal(stripSearchPrefix('cloudflare'), 'cloudflare')
 })

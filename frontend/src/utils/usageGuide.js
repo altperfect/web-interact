@@ -1,7 +1,10 @@
-// Usage copy for the response settings card. Both panes explain themselves in
-// the same shape: what the pane answers, then one entry per control, written as
-// the answer to the question the control raises. Every guide must fit the card
-// without scrolling, so each line stays short on purpose.
+// Usage copy for the cards that explain themselves. Both response panes share
+// one shape: what the pane answers, then one entry per control, written as the
+// answer to the question the control raises. The search box shares that shape
+// without the prose, because the filters are the whole story there.
+//
+// Every guide must fit its card without scrolling, so each line stays short on
+// purpose.
 
 const httpGuide = {
   title: 'Answering requests over HTTP',
@@ -67,6 +70,53 @@ const dnsGuide = {
   ]
 }
 
+// The search box takes one needle, and a prefix says which part of an
+// interaction to read. A word without one still searches everything, which is
+// why it needs no prefix to learn.
+export const searchPrefixes = ['ua:', 'body:', 'ip:', 'type:']
+
+const searchGuide = {
+  entries: [
+    {
+      term: 'ua:<text>',
+      text: 'The User-Agent, matched case-insensitively.'
+    },
+    {
+      term: 'body:<text>',
+      text: 'The stored request body only.'
+    },
+    {
+      term: 'ip:<address>',
+      text: 'One client, or a prefix such as 203.0.113. for a whole network.'
+    },
+    {
+      term: 'type:<record>',
+      text: 'DNS record type: A, AAAA, CNAME, TXT, NS.'
+    },
+    {
+      term: '<word>',
+      text: 'Anything else searches every field at once: id, method, path, query, body, headers, note, webhook name, and DNS names.'
+    }
+  ]
+}
+
 export function responseGuide(pane) {
   return pane === 'dns' ? dnsGuide : httpGuide
+}
+
+export function usageGuideForSearch() {
+  return searchGuide
+}
+
+// A chip narrows what is already typed instead of replacing it, so an operator
+// who typed a word and then chose a field does not lose the word.
+export function stripSearchPrefix(query) {
+  const trimmed = query.trim()
+  const lower = trimmed.toLowerCase()
+  for (const prefix of searchPrefixes) {
+    if (lower.startsWith(prefix)) {
+      return trimmed.slice(prefix.length).trim()
+    }
+  }
+  return trimmed
 }

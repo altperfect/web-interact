@@ -1645,6 +1645,44 @@ h2 {
   text-align: center;
 }
 
+/* The filters are the guide's terms, one click away. A chip is a quiet word in
+   the panel's soft grey until it is wanted, then it reads as text. */
+.filter-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 16px 2px;
+}
+
+.filter-hint {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.filter-hint:hover,
+.filter-hint:focus-visible {
+  color: var(--text);
+  outline: none;
+}
+
+/* The guide replaces the results it explains, inset like the body it takes. */
+.search-modal .usage-guide {
+  max-height: min(420px, 52vh);
+  padding: 14px 16px 16px;
+}
+
+.search-modal.showing-help .filter-hints,
+.search-modal.showing-help .search-results {
+  display: none;
+}
+
 .telegram-modal {
   width: min(560px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
@@ -1825,7 +1863,7 @@ h2 {
 
 /* A quiet label, not a badge: the same muted weight as the switch it sits
    beside, so the head gains a way in without gaining weight. */
-.response-help-toggle {
+.usage-guide-toggle {
   min-height: 24px;
   padding: 0 6px;
   border: 0;
@@ -1838,13 +1876,13 @@ h2 {
   font-weight: 560;
 }
 
-.response-help-toggle:hover,
-.response-help-toggle:focus-visible {
+.usage-guide-toggle:hover,
+.usage-guide-toggle:focus-visible {
   color: var(--text);
   outline: none;
 }
 
-.response-help-toggle[aria-expanded='true'] {
+.usage-guide-toggle[aria-expanded='true'] {
   background: var(--panel-soft);
   color: var(--text);
 }
@@ -1855,7 +1893,7 @@ h2 {
   display: none;
 }
 
-.response-help {
+.usage-guide {
   display: grid;
   flex: 1 1 auto;
   align-content: start;
@@ -1866,32 +1904,32 @@ h2 {
   outline: none;
 }
 
-.response-help h3 {
+.usage-guide h3 {
   font-size: 13px;
   font-weight: 600;
 }
 
-.response-help-intro {
+.usage-guide-intro {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
 }
 
-.response-help-list {
+.usage-guide-list {
   display: grid;
   grid-template-columns: minmax(72px, auto) 1fr;
   gap: 7px 12px;
   margin: 0;
 }
 
-.response-help-list dt {
+.usage-guide-list dt {
   color: var(--text);
   font-size: 12px;
   font-weight: 580;
 }
 
-.response-help-list dd {
+.usage-guide-list dd {
   margin: 0;
   color: var(--muted);
   font-size: 12px;

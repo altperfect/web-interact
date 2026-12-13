@@ -39,8 +39,8 @@ func scanDNSQuery(row interface{ Scan(...any) error }) (DNSQuery, error) {
 
 // searchDNSQueries finds a needle in the resolved side of the feed, with the
 // same shape the HTTP half returns so the two merge into one list.
-func (s *Store) searchDNSQueries(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
-	return s.searchTransport(ctx, ownerID, needle, webhookSlug, limit, dnsSearchSpec)
+func (s *Store) searchDNSQueries(ctx context.Context, ownerID int64, filter searchFilter, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
+	return s.searchTransport(ctx, ownerID, filter, webhookSlug, limit, dnsSearchSpec)
 }
 
 // The resolved half of the search: a name, a record type, an answer, and
@@ -56,6 +56,10 @@ var dnsSearchSpec = searchSpec{
 	OR lower(q.remote_ip) LIKE $2 ESCAPE '\'
 	OR lower(q.answer) LIKE $2 ESCAPE '\'
 	OR lower(q.note) LIKE $2 ESCAPE '\'`,
+	fields: map[string]string{
+		searchFieldIP:   `q.remote_ip`,
+		searchFieldType: `q.qtype`,
+	},
 	order:    "q.created_at DESC, q.id DESC",
 	protocol: protocolDNS,
 }

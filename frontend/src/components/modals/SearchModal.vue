@@ -1,6 +1,13 @@
 <template>
   <div class="modal-backdrop search-backdrop" @click="$emit('close')">
-    <section class="search-modal" role="dialog" aria-modal="true" aria-labelledby="request-search-title" @click.stop>
+    <section
+      class="search-modal"
+      :class="{ 'showing-help': helpOpen }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="request-search-title"
+      @click.stop
+    >
       <div class="search-box">
         <Search :size="19" :stroke-width="1.8" aria-hidden="true" />
         <input
@@ -31,31 +38,58 @@
           <span>Current webhook</span>
         </label>
         <span v-if="loading" class="search-status">Searching</span>
-      </div>
-
-      <div class="search-results">
         <button
-          v-for="{ result, row } in rows"
-          :key="row.key"
-          class="search-result"
+          class="usage-guide-toggle"
           type="button"
-          @click="$emit('open-result', result)"
+          aria-controls="search-usage"
+          :aria-expanded="helpOpen"
+          :title="helpOpen ? 'Return to the search results.' : 'What each filter in this box does.'"
+          @click="toggleHelp"
         >
-          <span class="search-result-method">{{ row.method }}</span>
-          <span class="search-result-main">
-            <span class="search-result-target">{{ row.target }}</span>
-            <span class="search-result-meta">
-              <span>{{ result.webhookName || result.webhookSlug }}</span>
-              <span>{{ formatTime(row.time) }}</span>
-              <span>{{ row.remoteIp }}</span>
-            </span>
-          </span>
+          {{ helpOpen ? 'Back' : 'Usage' }}
         </button>
-
-        <div v-if="query.trim() && !loading && results.length === 0" class="search-empty">
-          No matches
-        </div>
       </div>
+
+      <template v-if="!helpOpen">
+        <div class="filter-hints">
+          <button
+            v-for="hint in searchPrefixes"
+            :key="hint"
+            class="filter-hint"
+            type="button"
+            :title="`Narrow the search to ${hint.slice(0, -1)}`"
+            @click="applyHint(hint)"
+          >
+            {{ hint }}
+          </button>
+        </div>
+
+        <div class="search-results">
+          <button
+            v-for="{ result, row } in rows"
+            :key="row.key"
+            class="search-result"
+            type="button"
+            @click="$emit('open-result', result)"
+          >
+            <span class="search-result-method">{{ row.method }}</span>
+            <span class="search-result-main">
+              <span class="search-result-target">{{ row.target }}</span>
+              <span class="search-result-meta">
+                <span>{{ result.webhookName || result.webhookSlug }}</span>
+                <span>{{ formatTime(row.time) }}</span>
+                <span>{{ row.remoteIp }}</span>
+              </span>
+            </span>
+          </button>
+
+          <div v-if="query.trim() && !loading && results.length === 0" class="search-empty">
+            No matches
+          </div>
+        </div>
+      </template>
+
+      <UsageGuide v-else id="search-usage" :guide="searchGuide" title-id="search-usage-title" />
     </section>
   </div>
 </template>
@@ -63,7 +97,9 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Search, X } from '@lucide/vue'
+import UsageGuide from './UsageGuide.vue'
 import { formatTime, searchResultRow } from '../../utils/formatters'
+import { searchPrefixes, stripSearchPrefix, usageGuideForSearch } from '../../utils/usageGuide'
 
 const props = defineProps({
   query: { type: String, default: '' },
@@ -84,6 +120,11 @@ const emit = defineEmits([
 ])
 
 const inputEl = ref(null)
+const searchGuide = usageGuideForSearch()
+
+// The guide takes the results area in place of them, the same way the response
+// card shows its usage instead of its fields.
+const helpOpen = ref(false)
 
 // One row shape for both transports, so a DNS hit renders beside an HTTP one.
 const rows = computed(() => props.results.map((result) => ({ result, row: searchResultRow(result) })))
@@ -103,6 +144,29 @@ onMounted(() => {
     inputEl.value?.focus()
   })
 })
+
+// A chip narrows what is already typed rather than replacing it, so choosing a
+// field after typing a word keeps the word. Nothing is searched until there is
+// something after the prefix, because a prefix alone is not a question.
+function applyHint(prefix) {
+  const rest = stripSearchPrefix(props.query)
+  emit('update:query', prefix + rest)
+  if (rest) {
+    emit('schedule-search')
+  }
+  void nextTick(() => {
+    inputEl.value?.focus()
+  })
+}
+
+function toggleHelp() {
+  helpOpen.value = !helpOpen.value
+  if (!helpOpen.value) {
+    void nextTick(() => {
+      inputEl.value?.focus()
+    })
+  }
+}
 
 function clearQuery() {
   emit('clear')

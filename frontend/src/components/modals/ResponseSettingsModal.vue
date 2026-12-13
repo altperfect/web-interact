@@ -16,7 +16,7 @@
         <div class="response-head-tools">
           <button
             ref="helpToggle"
-            class="response-help-toggle"
+            class="usage-guide-toggle"
             type="button"
             aria-controls="response-usage"
             :aria-expanded="helpOpen"
@@ -43,24 +43,13 @@
         </div>
       </header>
 
-      <aside
+      <UsageGuide
         v-if="helpOpen"
         id="response-usage"
         ref="helpPanel"
-        class="response-help"
-        role="region"
-        :aria-labelledby="helpTitleId"
-        tabindex="-1"
-      >
-        <h3 :id="helpTitleId">{{ guide.title }}</h3>
-        <p class="response-help-intro">{{ guide.intro }}</p>
-        <dl class="response-help-list">
-          <template v-for="entry in guide.entries" :key="entry.term">
-            <dt>{{ entry.term }}</dt>
-            <dd>{{ entry.text }}</dd>
-          </template>
-        </dl>
-      </aside>
+        :guide="guide"
+        :title-id="helpTitleId"
+      />
 
       <form v-if="pane === 'http'" class="telegram-form response-form" @submit.prevent="$emit('save')">
         <section class="response-rules">
@@ -346,8 +335,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronRight, Plus, Trash2 } from '@lucide/vue'
+import UsageGuide from './UsageGuide.vue'
 import { DNS_RESPONSE_STRATEGIES, DNS_RESPONSE_TYPES, DNS_TTL_MAX, strategyAllowed } from '../../utils/dnsResponses'
-import { responseGuide } from '../../utils/responseHelp'
+import { responseGuide } from '../../utils/usageGuide'
 import {
   DELAY_UNITS,
   RULE_FIELDS,

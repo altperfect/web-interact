@@ -712,14 +712,17 @@ func (s *Store) SearchInteractions(ctx context.Context, ownerID int64, searchQue
 	if limit < 1 || limit > 100 {
 		limit = 40
 	}
-	needle := "%" + escapeLikePattern(strings.ToLower(strings.TrimSpace(searchQuery))) + "%"
+	filter := parseSearchFilter(searchQuery)
+	if filter.Text == "" {
+		return nil, nil
+	}
 	slug := strings.TrimSpace(webhookSlug)
 
-	requests, err := s.searchRequests(ctx, ownerID, needle, slug, limit)
+	requests, err := s.searchRequests(ctx, ownerID, filter, slug, limit)
 	if err != nil {
 		return nil, err
 	}
-	queries, err := s.searchDNSQueries(ctx, ownerID, needle, slug, limit)
+	queries, err := s.searchDNSQueries(ctx, ownerID, filter, slug, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -734,12 +737,28 @@ type searchSpec struct {
 	columns  string
 	targets  func(*InteractionSearchResult) []any
 	where    string
+	fields   map[string]string
 	order    string
 	protocol string
 }
 
-func (s *Store) searchRequests(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
-	return s.searchTransport(ctx, ownerID, needle, webhookSlug, limit, searchSpec{
+// whereFor is the condition a filter runs on this transport. A field the
+// transport does not carry matches nothing here rather than everything, so the
+// other half of the feed still answers: a User-Agent is never in a DNS query,
+// and a record type is never in an HTTP request.
+func (spec searchSpec) whereFor(field string) (string, bool) {
+	if field == searchFieldAny {
+		return spec.where, true
+	}
+	expr, ok := spec.fields[field]
+	if !ok {
+		return "", false
+	}
+	return `lower(` + expr + `) LIKE $2 ESCAPE '\'`, true
+}
+
+func (s *Store) searchRequests(ctx context.Context, ownerID int64, filter searchFilter, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
+	return s.searchTransport(ctx, ownerID, filter, webhookSlug, limit, searchSpec{
 		joins:   "FROM captured_requests r\nJOIN webhooks w ON w.id = r.webhook_id",
 		columns: requestColumns,
 		targets: func(hit *InteractionSearchResult) []any { return requestScanTargets(&hit.Request) },
@@ -751,18 +770,28 @@ func (s *Store) searchRequests(ctx context.Context, ownerID int64, needle, webho
 	OR lower(r.note) LIKE $2 ESCAPE '\'
 	OR lower(r.headers::text) LIKE $2 ESCAPE '\'
 	OR lower(encode(r.body, 'escape')) LIKE $2 ESCAPE '\'`,
+		fields: map[string]string{
+			searchFieldUA:   `r.headers->'User-Agent'->>0`,
+			searchFieldBody: `encode(r.body, 'escape')`,
+			searchFieldIP:   `r.remote_ip`,
+		},
 		order:    "r.created_at DESC",
 		protocol: protocolHTTP,
 	})
 }
 
-func (s *Store) searchTransport(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int, spec searchSpec) ([]InteractionSearchResult, error) {
+func (s *Store) searchTransport(ctx context.Context, ownerID int64, filter searchFilter, webhookSlug string, limit int, spec searchSpec) ([]InteractionSearchResult, error) {
+	where, ok := spec.whereFor(filter.Field)
+	if !ok {
+		return nil, nil
+	}
+	needle := "%" + escapeLikePattern(strings.ToLower(filter.Text)) + "%"
 	args := []any{ownerID, needle}
 	query := `SELECT ` + webhookCountedColumns + `, ` + spec.columns + `
 ` + spec.joins + `
 WHERE w.owner_id = $1
 AND (
-	` + spec.where + `
+	` + where + `
 )`
 	if webhookSlug != "" {
 		args = append(args, webhookSlug)

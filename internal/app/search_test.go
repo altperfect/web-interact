@@ -210,3 +210,111 @@ func TestSearchResultResponsesShapeEachTransport(t *testing.T) {
 		t.Errorf("dns qname = %q, want %q", out[1].DNSQuery.QName, query.Query.QName)
 	}
 }
+
+// A prefix reads one part of an interaction, and the other transport answers
+// nothing rather than everything: an operator who asks for a User-Agent is not
+// asking to see every DNS name the channel ever resolved.
+func TestASearchPrefixReadsOnlyTheFieldItNames(t *testing.T) {
+	store, ctx := openSearchTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "search-fields")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	if _, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "search-field-ua",
+		Method:    "GET",
+		Path:      "/at/" + webhook.Slug + "/one",
+		RemoteIP:  "198.51.100.7",
+		Headers:   map[string][]string{"User-Agent": {"sqlmap/1.7#stable"}},
+		Body:      []byte("nothing to see"),
+	}); err != nil {
+		t.Fatalf("ua request: %v", err)
+	}
+	if _, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "search-field-body",
+		Method:    "POST",
+		Path:      "/at/" + webhook.Slug + "/two",
+		RemoteIP:  "198.51.100.8",
+		Headers:   map[string][]string{"User-Agent": {"curl/8.0"}},
+		Body:      []byte("amount=sqlmap"),
+	}); err != nil {
+		t.Fatalf("body request: %v", err)
+	}
+	if _, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "search-field-dns",
+		QName:     "lookup." + webhook.Slug + ".oob.test",
+		QType:     "TXT",
+		Channel:   webhook.Slug,
+		RemoteIP:  "198.51.100.9",
+	}); err != nil {
+		t.Fatalf("dns query: %v", err)
+	}
+
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"ua:sqlmap", []string{"search-field-ua"}},
+		{"body:sqlmap", []string{"search-field-body"}},
+		{"ip:198.51.100.7", []string{"search-field-ua"}},
+		{"sqlmap", []string{"search-field-ua", "search-field-body"}},
+	}
+	for _, tc := range cases {
+		hits, err := store.SearchInteractions(ctx, owner.ID, tc.query, "", 20)
+		if err != nil {
+			t.Fatalf("search %q: %v", tc.query, err)
+		}
+		got := make([]string, 0, len(hits))
+		for _, hit := range hits {
+			got = append(got, hit.Request.PublicID)
+		}
+		if !sameStrings(got, tc.want) {
+			t.Errorf("search %q = %v, want %v", tc.query, got, tc.want)
+		}
+	}
+
+	// The same record type filter is the DNS half's question to answer, and the
+	// address is the one thing both halves carry.
+	dnsHits, err := store.SearchInteractions(ctx, owner.ID, "type:TXT", "", 20)
+	if err != nil {
+		t.Fatalf("search dns type: %v", err)
+	}
+	if len(dnsHits) != 1 || dnsHits[0].DNS.QType != "TXT" {
+		t.Fatalf("type:TXT = %+v, want the one TXT query", dnsHits)
+	}
+	dnsIP, err := store.SearchInteractions(ctx, owner.ID, "ip:198.51.100.9", "", 20)
+	if err != nil {
+		t.Fatalf("search dns ip: %v", err)
+	}
+	if len(dnsIP) != 1 || dnsIP[0].Protocol != protocolDNS {
+		t.Fatalf("ip:198.51.100.9 = %+v, want the one dns query", dnsIP)
+	}
+}
+
+// sameStrings compares two small string sets, which is all these assertions
+// need; order comes from time and two rows can share a timestamp.
+func sameStrings(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	counts := map[string]int{}
+	for _, value := range got {
+		counts[value]++
+	}
+	for _, value := range want {
+		counts[value]--
+	}
+	for _, left := range counts {
+		if left != 0 {
+			return false
+		}
+	}
+	return true
+}
