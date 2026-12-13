@@ -182,7 +182,7 @@ func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	searchQuery := strings.TrimSpace(r.URL.Query().Get("q"))
 	if searchQuery == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"results": []requestSearchResultDTO{}})
+		writeJSON(w, http.StatusOK, map[string]any{"results": []searchResultDTO{}})
 		return
 	}
 	webhookSlug := strings.TrimSpace(r.URL.Query().Get("webhook"))
@@ -190,9 +190,9 @@ func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid webhook")
 		return
 	}
-	results, err := a.store.SearchRequests(r.Context(), owner.ID, searchQuery, webhookSlug, limitFromRequest(r))
+	results, err := a.store.SearchInteractions(r.Context(), owner.ID, searchQuery, webhookSlug, limitFromRequest(r))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not search requests")
+		writeError(w, http.StatusInternalServerError, "could not search interactions")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1147,14 +1147,22 @@ func (a *App) requestResponsesWithNotes(r *http.Request, webhook Webhook, reques
 	return out
 }
 
-func (a *App) searchResultResponses(r *http.Request, results []RequestSearchResult) []requestSearchResultDTO {
-	out := make([]requestSearchResultDTO, 0, len(results))
+func (a *App) searchResultResponses(r *http.Request, results []InteractionSearchResult) []searchResultDTO {
+	out := make([]searchResultDTO, 0, len(results))
 	for _, result := range results {
-		out = append(out, requestSearchResultDTO{
+		hit := searchResultDTO{
 			WebhookSlug: result.Webhook.Slug,
 			WebhookName: webhookDisplayName(result.Webhook),
-			Request:     a.ownerRequestResponse(r, result.Webhook, result.Request),
-		})
+			Protocol:    result.Protocol,
+		}
+		if result.Protocol == protocolDNS {
+			query := result.DNS
+			hit.DNSQuery = &query
+		} else {
+			request := a.ownerRequestResponse(r, result.Webhook, result.Request)
+			hit.Request = &request
+		}
+		out = append(out, hit)
 	}
 	return out
 }
@@ -1303,10 +1311,15 @@ type requestDTO struct {
 	ShareURL           string              `json:"shareUrl"`
 }
 
-type requestSearchResultDTO struct {
-	WebhookSlug string     `json:"webhookSlug"`
-	WebhookName string     `json:"webhookName"`
-	Request     requestDTO `json:"request"`
+// searchResultDTO is one hit in the console search box. Protocol says which of
+// Request and DNSQuery is set, so a DNS name answers from the same box an HTTP
+// path does.
+type searchResultDTO struct {
+	WebhookSlug string      `json:"webhookSlug"`
+	WebhookName string      `json:"webhookName"`
+	Protocol    string      `json:"protocol"`
+	Request     *requestDTO `json:"request,omitempty"`
+	DNSQuery    *DNSQuery   `json:"dnsQuery,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

@@ -1,0 +1,212 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// openSearchTestStore is a disposable PostgreSQL database with migrations
+// applied, skipped when TEST_DATABASE_URL is unset. The webhook cascade takes
+// the requests and the queries with it.
+func openSearchTestStore(t *testing.T) (*Store, context.Context) {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := OpenStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `TRUNCATE webhooks CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	return store, ctx
+}
+
+// Search is one box for one feed. A name that was only ever resolved has to be
+// findable too, or the operator types it, sees nothing, and concludes capture
+// is broken.
+func TestSearchInteractionsFindsDNSQueriesByName(t *testing.T) {
+	store, ctx := openSearchTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "search-dns")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	if _, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "search-http-1",
+		Method:    "GET",
+		Path:      "/at/" + webhook.Slug + "/http-needle",
+		RemoteIP:  "198.51.100.7",
+	}); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	if _, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "search-dns-1",
+		QName:     "dns-needle." + webhook.Slug + ".oob.test",
+		QType:     "A",
+		Channel:   webhook.Slug,
+		RemoteIP:  "198.51.100.9",
+	}); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+
+	hits, err := store.SearchInteractions(ctx, owner.ID, "dns-needle", "", 10)
+	if err != nil {
+		t.Fatalf("search dns: %v", err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("want 1 dns hit, got %d: %+v", len(hits), hits)
+	}
+	hit := hits[0]
+	if hit.Protocol != "dns" {
+		t.Errorf("protocol = %q, want dns", hit.Protocol)
+	}
+	if !strings.Contains(hit.DNS.QName, "dns-needle") {
+		t.Errorf("qname = %q, want the needle", hit.DNS.QName)
+	}
+	if hit.Request.ID != 0 {
+		t.Errorf("a dns hit must carry no http request, got id %d", hit.Request.ID)
+	}
+	if hit.Webhook.Slug != webhook.Slug {
+		t.Errorf("webhook slug = %q, want %q", hit.Webhook.Slug, webhook.Slug)
+	}
+
+	httpHits, err := store.SearchInteractions(ctx, owner.ID, "http-needle", "", 10)
+	if err != nil {
+		t.Fatalf("search http: %v", err)
+	}
+	if len(httpHits) != 1 || httpHits[0].Protocol != "http" {
+		t.Fatalf("want 1 http hit, got %+v", httpHits)
+	}
+	if httpHits[0].DNS.QName != "" {
+		t.Errorf("an http hit must carry no dns query, got %q", httpHits[0].DNS.QName)
+	}
+}
+
+// One box, one list. A hit from each transport that matches the same needle
+// comes back in one time-ordered list, not two blocks glued together.
+func TestSearchInteractionsMergesBothTransportsNewestFirst(t *testing.T) {
+	store, ctx := openSearchTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "search-merge")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	request, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "search-merge-http",
+		Method:    "GET",
+		Path:      "/at/" + webhook.Slug + "/merge-needle",
+		RemoteIP:  "198.51.100.7",
+	})
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	// Age the request so the two hits differ in time without touching the API.
+	if _, err := store.db.ExecContext(ctx, `UPDATE captured_requests SET created_at = now() - interval '1 hour' WHERE id = $1`, request.ID); err != nil {
+		t.Fatalf("age: %v", err)
+	}
+	if _, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "search-merge-dns",
+		QName:     "merge-needle." + webhook.Slug + ".oob.test",
+		QType:     "A",
+		Channel:   webhook.Slug,
+		RemoteIP:  "198.51.100.9",
+		At:        time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+
+	hits, err := store.SearchInteractions(ctx, owner.ID, "merge-needle", "", 10)
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("want both transports, got %d: %+v", len(hits), hits)
+	}
+	if hits[0].Protocol != protocolDNS || hits[1].Protocol != protocolHTTP {
+		t.Fatalf("want the newer dns hit first, got %q then %q", hits[0].Protocol, hits[1].Protocol)
+	}
+
+	// The cap is the caller's, applied after the merge, not per transport.
+	capped, err := store.SearchInteractions(ctx, owner.ID, "merge-needle", "", 1)
+	if err != nil {
+		t.Fatalf("capped search: %v", err)
+	}
+	if len(capped) != 1 || capped[0].Protocol != protocolDNS {
+		t.Fatalf("want 1 newest hit, got %+v", capped)
+	}
+}
+
+// The response splits by transport so the console renders each hit its own way,
+// and never both halves at once.
+func TestSearchResultResponsesShapeEachTransport(t *testing.T) {
+	store, ctx := openSearchTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "search-shape")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	request, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "shape-http",
+		Method:    "GET",
+		Path:      "/at/" + webhook.Slug + "/shape",
+		RemoteIP:  "198.51.100.7",
+	})
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	query, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "shape-dns",
+		QName:     "shape." + webhook.Slug + ".oob.test",
+		QType:     "A",
+		Channel:   webhook.Slug,
+		RemoteIP:  "198.51.100.9",
+	})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	app := &App{cfg: Config{DNSZone: "oob.altperfect.com"}, store: store}
+	out := app.searchResultResponses(httptest.NewRequest(http.MethodGet, "/", nil), []InteractionSearchResult{
+		{Webhook: webhook, Protocol: protocolHTTP, Request: request},
+		{Webhook: webhook, Protocol: protocolDNS, DNS: query.Query},
+	})
+	if len(out) != 2 {
+		t.Fatalf("want 2 results, got %d", len(out))
+	}
+	if out[0].Protocol != protocolHTTP || out[0].Request == nil || out[0].DNSQuery != nil {
+		t.Errorf("http hit = %+v", out[0])
+	}
+	if out[1].Protocol != protocolDNS || out[1].DNSQuery == nil || out[1].Request != nil {
+		t.Errorf("dns hit = %+v", out[1])
+	}
+	if out[1].DNSQuery.QName != query.Query.QName {
+		t.Errorf("dns qname = %q, want %q", out[1].DNSQuery.QName, query.Query.QName)
+	}
+}

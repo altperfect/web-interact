@@ -35,19 +35,19 @@
 
       <div class="search-results">
         <button
-          v-for="result in results"
-          :key="`${result.webhookSlug}:${result.request.id}`"
+          v-for="{ result, row } in rows"
+          :key="row.key"
           class="search-result"
           type="button"
           @click="$emit('open-result', result)"
         >
-          <span class="search-result-method">{{ result.request.method }}</span>
+          <span class="search-result-method">{{ row.method }}</span>
           <span class="search-result-main">
-            <span class="search-result-target">{{ formatSearchResultTarget(result) }}</span>
+            <span class="search-result-target">{{ row.target }}</span>
             <span class="search-result-meta">
               <span>{{ result.webhookName || result.webhookSlug }}</span>
-              <span>{{ formatTime(result.request.createdAt) }}</span>
-              <span>{{ result.request.remoteIp }}</span>
+              <span>{{ formatTime(row.time) }}</span>
+              <span>{{ row.remoteIp }}</span>
             </span>
           </span>
         </button>
@@ -63,7 +63,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Search, X } from '@lucide/vue'
-import { formatSearchResultTarget, formatTime } from '../../utils/formatters'
+import { formatTime, searchResultRow } from '../../utils/formatters'
 
 const props = defineProps({
   query: { type: String, default: '' },
@@ -84,6 +84,9 @@ const emit = defineEmits([
 ])
 
 const inputEl = ref(null)
+
+// One row shape for both transports, so a DNS hit renders beside an HTTP one.
+const rows = computed(() => props.results.map((result) => ({ result, row: searchResultRow(result) })))
 
 const queryModel = computed({
   get: () => props.query,

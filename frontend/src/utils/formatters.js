@@ -32,6 +32,44 @@ export function formatRequestPath(request, slug = '') {
   return rest === '' ? '/' : rest
 }
 
+// searchResultRow shapes one search hit for the results list. A hit is an HTTP
+// request or a DNS query, and both show the same fields, so a name found by
+// resolving is not a second-class result in a box that searches one feed.
+export function searchResultRow(result) {
+  return result?.protocol === 'dns' ? dnsSearchResultRow(result) : httpSearchResultRow(result)
+}
+
+// rowKey names one hit: the webhook it belongs to and the row id inside it.
+function rowKey(result, id) {
+  return `${result?.webhookSlug || ''}:${id}`
+}
+
+// A dns hit with a missing payload stays blank: the row must not borrow the
+// HTTP half and claim an address that did not arrive.
+function dnsSearchResultRow(result) {
+  const query = result?.dnsQuery || {}
+  return {
+    key: rowKey(result, query.publicId || ''),
+    isDns: true,
+    method: query.qType || '',
+    target: query.qName || '',
+    time: query.createdAt || '',
+    remoteIp: query.remoteIp || ''
+  }
+}
+
+function httpSearchResultRow(result) {
+  const request = result?.request || {}
+  return {
+    key: rowKey(result, request.id || ''),
+    isDns: false,
+    method: request.method || '',
+    target: formatSearchResultTarget(result),
+    time: request.createdAt || '',
+    remoteIp: request.remoteIp || ''
+  }
+}
+
 export function formatSearchResultTarget(result) {
   const target = result?.request?.target || result?.request?.path || ''
   const slug = result?.webhookSlug || ''
