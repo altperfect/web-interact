@@ -30,9 +30,9 @@
      the doubled alpha as a dark dot. Its colour is the tint it used to leave on
      the rail's own surface. */
   --rail-surface: #f6f6f5;
-  --chain-thread: color-mix(in srgb, var(--attention) 42%, var(--rail-surface));
+  --chain-thread: color-mix(in srgb, var(--attention) 30%, var(--rail-surface));
   --rail-row-gap: 6px;
-  --rail-thread-fade: 16px;
+  --rail-thread-fade: 26px;
   --rail-thread-end-alpha: 0;
   --new-indicator-dot: linear-gradient(135deg, #c8d8ef 0%, #97aed1 58%, #7f92ae 100%);
   --shadow: 0 24px 70px rgba(39, 39, 36, 0.13);
@@ -640,8 +640,8 @@ h2 {
 
 .chain-thread {
   position: absolute;
-  left: 4px;
-  width: 2px;
+  left: 4.5px;
+  width: 1px;
   border-radius: 1px;
   background: var(--chain-thread);
   /* An end thins to a hairline rather than to nothing: the thread stays whole
