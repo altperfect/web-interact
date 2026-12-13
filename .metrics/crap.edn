@@ -62,9 +62,9 @@
   {:name "validate", :namespace "webhook-site/internal/app.Config", :complexity 7, :coverage 100.0, :crap 7.0}
   {:name "storeDNSIngest", :namespace "webhook-site/internal/app.App", :complexity 5, :coverage 60.0, :crap 6.6}
   {:name "ListDNSQueries", :namespace "webhook-site/internal/app.Store", :complexity 6, :coverage 76.9231, :crap 6.4424}
-  {:name "ListRequests", :namespace "webhook-site/internal/app.Store", :complexity 6, :coverage 76.9231, :crap 6.4424}
   {:name "checkResponseNameLabels", :namespace "webhook-site/internal/app", :complexity 5, :coverage 62.5, :crap 6.3184}
   {:name "searchTransport", :namespace "webhook-site/internal/app.Store", :complexity 6, :coverage 81.8182, :crap 6.2164}
+  {:name "ListRequests", :namespace "webhook-site/internal/app.Store", :complexity 6, :coverage 84.6154, :crap 6.1311}
   {:name "normalizeDNSResponseName", :namespace "webhook-site/internal/app", :complexity 6, :coverage 90.0, :crap 6.036}
   {:name "decodeJSON", :namespace "webhook-site/internal/app", :complexity 2, :coverage 0.0, :crap 6.0}
   {:name "isPrivateAddr", :namespace "webhook-site/internal/app", :complexity 6, :coverage 100.0, :crap 6.0}
