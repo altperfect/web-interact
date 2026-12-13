@@ -25,11 +25,18 @@ export function formatTime(value) {
   }).format(new Date(value))
 }
 
-export function formatRequestPath(request, slug = '') {
-  const target = request?.target || ''
-  if (!slug || !target.startsWith(`/at/${slug}`)) return target || '/'
-  const rest = target.slice(`/at/${slug}`.length)
+// stripCapturePrefix turns the target the server stored (/at/<slug>/deep/path)
+// into the path the visitor used. A target that does not carry the capture
+// prefix is shown as it is.
+function stripCapturePrefix(target, slug) {
+  const prefix = `/at/${slug}`
+  if (!slug || !target.startsWith(prefix)) return target || '/'
+  const rest = target.slice(prefix.length)
   return rest === '' ? '/' : rest
+}
+
+export function formatRequestPath(request, slug = '') {
+  return stripCapturePrefix(request?.target || '', slug)
 }
 
 // searchResultRow shapes one search hit for the results list. A hit is an HTTP
@@ -72,10 +79,7 @@ function httpSearchResultRow(result) {
 
 export function formatSearchResultTarget(result) {
   const target = result?.request?.target || result?.request?.path || ''
-  const slug = result?.webhookSlug || ''
-  if (!slug || !target.startsWith(`/at/${slug}`)) return target || '/'
-  const rest = target.slice(`/at/${slug}`.length)
-  return rest === '' ? '/' : rest
+  return stripCapturePrefix(target, result?.webhookSlug || '')
 }
 
 export function formatReadableDate(value) {
