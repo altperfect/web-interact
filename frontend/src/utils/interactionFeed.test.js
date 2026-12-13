@@ -32,24 +32,24 @@ test('a deletion is not new', () => {
 test('a dns row can be the one a link points at', () => {
   const http = [{ id: 'h1', protocol: 'http' }]
   const dns = [{ id: 'd1', protocol: 'dns' }, { id: 'd2', protocol: 'dns' }]
-  assert.deepEqual(pickInitialInteraction({ requests: http, dnsQueries: dns, preferredId: 'd2' }), { match: dns[1], newest: http[0] })
+  assert.deepEqual(pickInitialInteraction([...http, ...dns], 'd2'), { match: dns[1], newest: http[0] })
 })
 
 test('a dns-only webhook opens its newest query', () => {
   const dns = [{ id: 'd1', protocol: 'dns', createdAt: '2026-12-12T19:00:00Z' }, { id: 'd2', protocol: 'dns', createdAt: '2026-12-12T18:00:00Z' }]
-  assert.deepEqual(pickInitialInteraction({ requests: [], dnsQueries: dns, preferredId: '' }), { match: null, newest: dns[0] })
+  assert.deepEqual(pickInitialInteraction(dns, ''), { match: null, newest: dns[0] })
 })
 
 test('a dns query newer than the newest http request is the newest interaction', () => {
   const http = [{ id: 'h1', protocol: 'http', createdAt: '2026-12-12T18:00:00Z' }]
   const dns = [{ id: 'd1', protocol: 'dns', createdAt: '2026-12-12T18:30:00Z' }]
-  assert.equal(pickInitialInteraction({ requests: http, dnsQueries: dns, preferredId: '' }).newest, dns[0])
+  assert.equal(pickInitialInteraction([...http, ...dns], '').newest, dns[0])
 })
 
 test('an older dns query does not outrank a newer http request', () => {
   const http = [{ id: 'h1', protocol: 'http', createdAt: '2026-12-12T18:30:00Z' }]
   const dns = [{ id: 'd1', protocol: 'dns', createdAt: '2026-12-12T18:00:00Z' }]
-  assert.equal(pickInitialInteraction({ requests: http, dnsQueries: dns, preferredId: '' }).newest, http[0])
+  assert.equal(pickInitialInteraction([...http, ...dns], '').newest, http[0])
 })
 
 test('every interaction newer than the last seen one is counted', () => {
@@ -69,11 +69,11 @@ test('nothing is new without a previous interaction', () => {
 
 test('an unknown link falls back to the newest interaction', () => {
   const http = [{ id: 'h1', protocol: 'http' }]
-  assert.deepEqual(pickInitialInteraction({ requests: http, dnsQueries: [], preferredId: 'gone' }), { match: null, newest: http[0] })
+  assert.deepEqual(pickInitialInteraction(http, 'gone'), { match: null, newest: http[0] })
 })
 
 test('nothing to select stays empty', () => {
-  assert.deepEqual(pickInitialInteraction({ requests: [], dnsQueries: [], preferredId: 'x' }), { match: null, newest: null })
+  assert.deepEqual(pickInitialInteraction([], 'x'), { match: null, newest: null })
 })
 
 test('missing fields are not new', () => {

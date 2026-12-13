@@ -563,20 +563,26 @@ const emptyTelegramForm = {
 const session = ref(null)
 const webhooks = ref([])
 const selectedSlug = ref('')
-const requests = ref([])
-const dnsQueries = ref([])
+// One interaction stream. An HTTP capture arrives from the API as a request and
+// a DNS query is normalised into the same shape by dnsToRequest, so everything
+// downstream — the rail, selection, deletion, notes — reads one list and picks
+// the transport from `protocol` only where the API needs it.
+const interactions = ref([])
 const kinds = ref({ http: true, dns: true })
 const selectedDns = computed(() => (selectedRequest.value?.protocol === 'dns' ? selectedRequest.value : null))
 const selectedDnsDecoded = computed(() => (selectedDns.value ? decodeDNSPayload(selectedDns.value.payloadLabel) : []))
 // The reply as a dig user reads it: what we answered, or why nothing came back.
 const dnsResponseText = computed(() => dnsAnswerText(selectedDns.value))
-const visibleRequests = computed(() => {
-  const items = [
-    ...(kinds.value.http ? requests.value : []),
-    ...(kinds.value.dns ? dnsQueries.value : [])
-  ]
-  return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-})
+// The rail's rows, after the transport switches. Rows without a protocol are
+// HTTP captures: only DNS rows carry one.
+const visibleRequests = computed(() => interactions.value
+  .filter((item) => (item.protocol === 'dns' ? kinds.value.dns : kinds.value.http))
+  .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()))
+
+function resetInteractions() {
+  interactions.value = []
+  selectedRequest.value = null
+}
 
 function toggleKind(kind) {
   if (!(kind in kinds.value)) return
@@ -813,9 +819,8 @@ const selectedSoundEnabled = computed(() => {
 })
 
 const requestCountLabel = computed(() => {
-  // DNS rows live beside the HTTP ones, so the count adds both; a loaded list
-  // wins over the server total because it is what the panel shows right now.
-  const loaded = requests.value.length + dnsQueries.value.length
+  // A loaded list wins over the server total because it is what the panel shows.
+  const loaded = interactions.value.length
   const count = loaded || selectedWebhook.value?.requestCount || 0
   return `${count} ${count === 1 ? 'request' : 'requests'}`
 })
@@ -879,9 +884,8 @@ async function loadShared() {
   const data = await webhookApi.getSharedWebhook(initialRoute.slug, shareToken)
   webhooks.value = [data.webhook]
   setSelectedSlug(data.webhook.slug, { persist: false })
-  requests.value = data.requests
   // A guest sees both protocols, exactly like the owner does.
-  dnsQueries.value = await loadDNSInteractions(data.webhook.slug)
+  interactions.value = [...data.requests, ...(await loadDNSInteractions(data.webhook.slug))]
   await selectInitialRequest(initialRoute.requestId)
 }
 
@@ -896,9 +900,7 @@ async function createWebhook(silent = false) {
     const data = await webhookApi.createWebhook(session.value)
     webhooks.value = [data.webhook, ...webhooks.value]
     setSelectedSlug(data.webhook.slug)
-    requests.value = []
-    dnsQueries.value = []
-    selectedRequest.value = null
+    resetInteractions()
     history.replaceState({}, '', ownerRootPath())
     if (!silentCreate) showNotice('Webhook created')
   } catch (err) {
@@ -917,9 +919,7 @@ async function deleteWebhook() {
     await webhookApi.deleteWebhook(selectedWebhook.value.slug, session.value)
     webhooks.value = webhooks.value.filter((hook) => hook.slug !== selectedWebhook.value.slug)
     setSelectedSlug(webhooks.value[0]?.slug || '')
-    requests.value = []
-    dnsQueries.value = []
-    selectedRequest.value = null
+    resetInteractions()
     history.replaceState({}, '', ownerRootPath())
     if (selectedSlug.value) await loadRequests(undefined, { skeleton: true })
     showNotice('Webhook deleted')
@@ -951,9 +951,7 @@ async function deleteAllWebhooks() {
     deleteAllModalOpen.value = false
     webhooks.value = []
     setSelectedSlug('')
-    requests.value = []
-    dnsQueries.value = []
-    selectedRequest.value = null
+    resetInteractions()
     // The console is useless without a webhook and reloads would create one
     // anyway, so end the reset in the same state a fresh load starts from.
     await createWebhook(true)
@@ -1170,9 +1168,7 @@ async function selectWebhook(slug) {
   clearWebhookHighlight(slug)
   if (selectedSlug.value === slug) return
   setSelectedSlug(slug)
-  selectedRequest.value = null
-  requests.value = []
-  dnsQueries.value = []
+  resetInteractions()
   history.replaceState({}, '', shareMode ? shareWebhookPath(slug, shareToken) : ownerRootPath())
   await loadRequests(undefined, { skeleton: true })
 }
@@ -1283,8 +1279,7 @@ async function openSearchResult(result) {
   closeSearchModal()
   if (selectedSlug.value !== slug) {
     setSelectedSlug(slug)
-    requests.value = []
-    dnsQueries.value = []
+    interactions.value = []
   }
   // A search hit is an HTTP request or a DNS query; the rail holds both in the
   // same shape, so a resolved name opens the way a captured request does.
@@ -1300,14 +1295,13 @@ async function loadRequests(preferredId = selectedRequest.value?.id, options = {
   loadingRequests.value = true
   if (options.skeleton) showingRequestSkeleton.value = true
   error.value = ''
-  const previousNewest = pickInitialInteraction({ requests: requests.value, dnsQueries: dnsQueries.value }).newest
+  const previousNewest = pickInitialInteraction(interactions.value).newest
   const previousNewestId = previousNewest?.id || ''
   try {
     const slug = selectedWebhook.value.slug
     const data = await webhookApi.listRequests(slug, { shareMode, shareToken })
-    requests.value = data.requests
-    dnsQueries.value = await loadDNSInteractions(slug)
-    const newCount = countNewInteractions([...requests.value, ...dnsQueries.value], previousNewest?.createdAt)
+    interactions.value = [...data.requests, ...(await loadDNSInteractions(slug))]
+    const newCount = countNewInteractions(interactions.value, previousNewest?.createdAt)
     if (newCount > 0) {
       queueRequestSound(slug, newCount)
     }
@@ -1349,11 +1343,7 @@ function hasNewWebhookRequest(previous, next) {
 }
 
 async function selectInitialRequest(preferredId, previousNewestId = '') {
-  const { match, newest } = pickInitialInteraction({
-    requests: requests.value,
-    dnsQueries: dnsQueries.value,
-    preferredId
-  })
+  const { match, newest } = pickInitialInteraction(interactions.value, preferredId)
   if (previousNewestId && newest?.id && newest.id !== previousNewestId && selectedAutoSwitch.value) {
     selectedRequest.value = newest
     replaceRequestRoute(newest)
@@ -1403,24 +1393,30 @@ function selectRequest(request) {
 
 async function deleteRequest(request = selectedRequest.value) {
   if (!selectedWebhook.value || !request || shareMode) return
-  if (request.protocol === 'dns') {
-    await deleteDNSInteraction(request)
-    return
-  }
   hideRequestNoteTooltip()
   const slug = selectedWebhook.value.slug
   const requestId = request.id
-  const currentIndex = requests.value.findIndex((item) => item.id === requestId)
+  const isDns = request.protocol === 'dns'
+  // Selection stays as it was per transport: an HTTP detail steps to the
+  // capture that takes the row's place, while a DNS pane closes with its row —
+  // so the neighbour is looked for among the captures, not across the stream.
+  const captures = interactions.value.filter((item) => item.protocol !== 'dns')
+  const currentIndex = captures.findIndex((item) => item.id === requestId)
   const deletingSelected = selectedRequest.value?.id === requestId
   deletingRequestId.value = requestId
   error.value = ''
   try {
-    await webhookApi.deleteRequest(slug, requestId, session.value)
+    if (isDns) {
+      await webhookApi.deleteDNSQuery(slug, requestId, session.value)
+    } else {
+      await webhookApi.deleteRequest(slug, requestId, session.value)
+    }
     if (selectedWebhook.value?.slug !== slug) return
-    const remaining = requests.value.filter((item) => item.id !== requestId)
-    requests.value = remaining
+    const remaining = interactions.value.filter((item) => item.id !== requestId)
+    interactions.value = remaining
     if (deletingSelected) {
-      const nextRequest = remaining[currentIndex] || remaining[currentIndex - 1] || remaining[0] || null
+      const rest = remaining.filter((item) => item.protocol !== 'dns')
+      const nextRequest = isDns ? null : rest[currentIndex] || rest[currentIndex - 1] || rest[0] || null
       selectedRequest.value = nextRequest
       if (nextRequest) {
         replaceRequestRoute(nextRequest)
@@ -1428,31 +1424,11 @@ async function deleteRequest(request = selectedRequest.value) {
         history.replaceState({}, '', ownerRootPath())
       }
     }
+    if (isDns) showNotice('Query deleted')
   } catch (err) {
     error.value = err.message
   } finally {
     if (deletingRequestId.value === requestId) deletingRequestId.value = ''
-  }
-}
-
-async function deleteDNSInteraction(query) {
-  const slug = selectedWebhook.value?.slug
-  if (!slug || !query) return
-  deletingRequestId.value = query.id
-  error.value = ''
-  try {
-    await webhookApi.deleteDNSQuery(slug, query.id, session.value)
-    if (selectedWebhook.value?.slug !== slug) return
-    dnsQueries.value = dnsQueries.value.filter((item) => item.id !== query.id)
-    if (selectedRequest.value?.id === query.id) {
-      selectedRequest.value = null
-      history.replaceState({}, '', ownerRootPath())
-    }
-    showNotice('Query deleted')
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    if (deletingRequestId.value === query.id) deletingRequestId.value = ''
   }
 }
 
@@ -1483,17 +1459,13 @@ async function saveRequestNote() {
     if (selectedDns.value) {
       const data = await webhookApi.updateDNSNote(slug, requestId, note, session.value)
       if (selectedWebhook.value?.slug === slug && data.query) {
-        const updated = dnsToRequest(data.query)
-        dnsQueries.value = dnsQueries.value.map((item) => (item.id === updated.id ? updated : item))
-        if (selectedRequest.value?.id === updated.id) selectedRequest.value = updated
+        updateInteractionInState(dnsToRequest(data.query))
       }
-      requestNoteModalOpen.value = false
-      showNotice(note ? 'Note saved' : 'Note removed')
-      return
-    }
-    const data = await webhookApi.saveRequestNote(slug, requestId, note, session.value)
-    if (selectedWebhook.value?.slug === slug) {
-      updateRequestInState(data.request)
+    } else {
+      const data = await webhookApi.saveRequestNote(slug, requestId, note, session.value)
+      if (selectedWebhook.value?.slug === slug) {
+        updateInteractionInState(data.request)
+      }
     }
     requestNoteModalOpen.value = false
     showNotice(note ? 'Note saved' : 'Note removed')
@@ -1504,11 +1476,11 @@ async function saveRequestNote() {
   }
 }
 
-function updateRequestInState(updatedRequest) {
-  if (!updatedRequest?.id) return
-  requests.value = requests.value.map((request) => (request.id === updatedRequest.id ? updatedRequest : request))
-  if (selectedRequest.value?.id === updatedRequest.id) {
-    selectedRequest.value = updatedRequest
+function updateInteractionInState(updated) {
+  if (!updated?.id) return
+  interactions.value = interactions.value.map((item) => (item.id === updated.id ? updated : item))
+  if (selectedRequest.value?.id === updated.id) {
+    selectedRequest.value = updated
   }
 }
 

@@ -5,10 +5,10 @@
 // comparing those two fields is enough and never looks at page state.
 
 // Which interaction a console should open: the one a link names, else the
-// newest of either protocol. Ordering by time is what lets a fresh DNS query
-// take over a console that already holds HTTP traffic.
-export function pickInitialInteraction({ requests, dnsQueries, preferredId }) {
-  const all = [...(requests || []), ...(dnsQueries || [])]
+// newest in the stream. Ordering by time is what lets a fresh DNS query take
+// over a console that already holds HTTP traffic.
+export function pickInitialInteraction(interactions, preferredId) {
+  const all = interactions || []
   const match = preferredId ? all.find((item) => item.id === preferredId) || null : null
   return { match, newest: newestOf(all) }
 }
