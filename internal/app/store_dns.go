@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -12,10 +13,51 @@ import (
 
 const dnsQueryColumns = `id, webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, answer, ttl, note, created_at`
 
+// dnsQueryColumnsQualified is dnsQueryColumns as a join against webhooks needs
+// it, every column carrying the q alias.
+var dnsQueryColumnsQualified = qualifyColumns("q", dnsQueryColumns)
+
+// qualifyColumns prefixes each column of a bare list with an alias, so the
+// column list and the scan targets stay one decision rather than two that drift.
+func qualifyColumns(alias, columns string) string {
+	parts := strings.Split(columns, ", ")
+	for i := range parts {
+		parts[i] = alias + "." + parts[i]
+	}
+	return strings.Join(parts, ", ")
+}
+
+func dnsScanTargets(q *DNSQuery) []any {
+	return []any{&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt}
+}
+
 func scanDNSQuery(row interface{ Scan(...any) error }) (DNSQuery, error) {
 	var q DNSQuery
-	err := row.Scan(&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt)
+	err := row.Scan(dnsScanTargets(&q)...)
 	return q, err
+}
+
+// searchDNSQueries finds a needle in the resolved side of the feed, with the
+// same shape the HTTP half returns so the two merge into one list.
+func (s *Store) searchDNSQueries(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
+	return s.searchTransport(ctx, ownerID, needle, webhookSlug, limit, dnsSearchSpec)
+}
+
+// The resolved half of the search: a name, a record type, an answer, and
+// whoever asked, newest row first.
+var dnsSearchSpec = searchSpec{
+	joins:   "FROM dns_queries q\nJOIN webhooks w ON w.id = q.webhook_id",
+	columns: dnsQueryColumnsQualified,
+	targets: func(hit *InteractionSearchResult) []any { return dnsScanTargets(&hit.DNS) },
+	where: `lower(q.public_id) LIKE $2 ESCAPE '\'
+	OR lower(q.qname) LIKE $2 ESCAPE '\'
+	OR lower(q.qtype) LIKE $2 ESCAPE '\'
+	OR lower(q.channel) LIKE $2 ESCAPE '\'
+	OR lower(q.remote_ip) LIKE $2 ESCAPE '\'
+	OR lower(q.answer) LIKE $2 ESCAPE '\'
+	OR lower(q.note) LIKE $2 ESCAPE '\'`,
+	order:    "q.created_at DESC, q.id DESC",
+	protocol: protocolDNS,
 }
 
 // CreateDNSQuery inserts one query. A repeated SourceID is a no-op so a

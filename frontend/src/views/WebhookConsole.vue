@@ -1279,8 +1279,7 @@ function openFirstSearchResult() {
 
 async function openSearchResult(result) {
   const slug = result?.webhookSlug || ''
-  const request = result?.request || null
-  if (!slug || !request) return
+  if (!slug) return
 
   closeSearchModal()
   if (selectedSlug.value !== slug) {
@@ -1288,9 +1287,13 @@ async function openSearchResult(result) {
     requests.value = []
     dnsQueries.value = []
   }
-  selectedRequest.value = request
-  replaceRequestRoute(request)
-  await loadRequests(request.id, { skeleton: true })
+  // A search hit is an HTTP request or a DNS query; the rail holds both in the
+  // same shape, so a resolved name opens the way a captured request does.
+  const interaction = result?.protocol === 'dns' ? dnsToRequest(result.dnsQuery) : result?.request || null
+  if (!interaction) return
+  selectedRequest.value = interaction
+  replaceRequestRoute(interaction)
+  await loadRequests(interaction.id, { skeleton: true })
 }
 
 async function loadRequests(preferredId = selectedRequest.value?.id, options = {}) {

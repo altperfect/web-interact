@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -527,9 +528,13 @@ type RequestInput struct {
 	ResponseBody       string
 }
 
-type RequestSearchResult struct {
-	Webhook Webhook
-	Request CapturedRequest
+// InteractionSearchResult is one hit from the console search box, whichever
+// transport produced it. Protocol names which of Request and DNS is filled.
+type InteractionSearchResult struct {
+	Webhook  Webhook
+	Protocol string
+	Request  CapturedRequest
+	DNS      DNSQuery
 }
 
 func (s *Store) CreateRequest(ctx context.Context, input RequestInput) (CapturedRequest, error) {
@@ -643,66 +648,100 @@ LIMIT $2
 	return requests, rows.Err()
 }
 
-func (s *Store) SearchRequests(ctx context.Context, ownerID int64, searchQuery string, webhookSlug string, limit int) ([]RequestSearchResult, error) {
+// webhookSearchColumns and the scan-target helpers below are the webhook
+// projection both search queries read, so the two transports cannot drift on
+// what a hit carries.
+const webhookSearchColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share_enabled, w.telegram_enabled, w.share_nonce,
+	w.response_body, w.response_content_type, w.response_status_code, w.response_location, w.response_headers,
+	w.created_at, w.updated_at,
+	` + interactionCount + ` AS request_count,
+	` + lastInteractionAt + ` AS last_request_at`
+
+const requestColumns = `r.id, r.webhook_id, r.public_id, r.method, r.path, r.query_string, r.remote_ip, r.headers,
+	r.body, r.body_truncated, r.content_length, r.response_status_code, r.response_headers, r.response_body,
+	r.note, r.created_at`
+
+func webhookScanTargets(w *Webhook, last *sql.NullTime) []any {
+	return []any{
+		&w.ID, &w.Slug, &w.Name, &w.OwnerID, &w.ShareEnabled, &w.TelegramEnabled, &w.ShareNonce,
+		&w.ResponseBody, &w.ResponseType, &w.ResponseStatus, &w.ResponseLocation, &w.ResponseHeaders,
+		&w.CreatedAt, &w.UpdatedAt, &w.RequestCount, last,
+	}
+}
+
+func requestScanTargets(r *CapturedRequest) []any {
+	return []any{
+		&r.ID, &r.WebhookID, &r.PublicID, &r.Method, &r.Path, &r.QueryString, &r.RemoteIP, &r.Headers,
+		&r.Body, &r.BodyTruncated, &r.ContentLength, &r.ResponseStatusCode, &r.ResponseHeaders, &r.ResponseBody,
+		&r.Note, &r.CreatedAt,
+	}
+}
+
+// SearchInteractions finds a needle across both feeds. The operator types a
+// name into one box and cannot be asked to know whether it arrived over HTTP or
+// DNS, so a hit from either transport comes back in the same list, newest first.
+func (s *Store) SearchInteractions(ctx context.Context, ownerID int64, searchQuery string, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
 	if limit < 1 || limit > 100 {
 		limit = 40
 	}
-
 	needle := "%" + escapeLikePattern(strings.ToLower(strings.TrimSpace(searchQuery))) + "%"
-	args := []any{ownerID, needle}
-	query := `
-SELECT
-	w.id,
-	w.slug,
-	w.display_name,
-	w.owner_id,
-	w.share_enabled,
-	w.telegram_enabled,
-	w.share_nonce,
-	w.response_body,
-	w.response_content_type,
-	w.response_status_code,
-	w.response_location,
-	w.response_headers,
-	w.created_at,
-	w.updated_at,
-	` + interactionCount + ` AS request_count,
-	` + lastInteractionAt + ` AS last_request_at,
-	r.id,
-	r.webhook_id,
-	r.public_id,
-	r.method,
-	r.path,
-	r.query_string,
-	r.remote_ip,
-	r.headers,
-	r.body,
-	r.body_truncated,
-	r.content_length,
-	r.response_status_code,
-	r.response_headers,
-	r.response_body,
-	r.note,
-	r.created_at
-FROM captured_requests r
-JOIN webhooks w ON w.id = r.webhook_id
-WHERE w.owner_id = $1
-AND (
-	lower(r.public_id) LIKE $2 ESCAPE '\'
+	slug := strings.TrimSpace(webhookSlug)
+
+	requests, err := s.searchRequests(ctx, ownerID, needle, slug, limit)
+	if err != nil {
+		return nil, err
+	}
+	queries, err := s.searchDNSQueries(ctx, ownerID, needle, slug, limit)
+	if err != nil {
+		return nil, err
+	}
+	return newestSearchHitsFirst(requests, queries, limit), nil
+}
+
+// searchSpec is one transport's half of the search: the join, the columns and
+// scan targets of its own rows, the fields a needle is matched against, and how
+// its rows are ordered. searchTransport owns everything the two halves share.
+type searchSpec struct {
+	joins    string
+	columns  string
+	targets  func(*InteractionSearchResult) []any
+	where    string
+	order    string
+	protocol string
+}
+
+func (s *Store) searchRequests(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int) ([]InteractionSearchResult, error) {
+	return s.searchTransport(ctx, ownerID, needle, webhookSlug, limit, searchSpec{
+		joins:   "FROM captured_requests r\nJOIN webhooks w ON w.id = r.webhook_id",
+		columns: requestColumns,
+		targets: func(hit *InteractionSearchResult) []any { return requestScanTargets(&hit.Request) },
+		where: `lower(r.public_id) LIKE $2 ESCAPE '\'
 	OR lower(r.method) LIKE $2 ESCAPE '\'
 	OR lower(r.path) LIKE $2 ESCAPE '\'
 	OR lower(r.query_string) LIKE $2 ESCAPE '\'
 	OR lower(r.remote_ip) LIKE $2 ESCAPE '\'
 	OR lower(r.note) LIKE $2 ESCAPE '\'
 	OR lower(r.headers::text) LIKE $2 ESCAPE '\'
-	OR lower(encode(r.body, 'escape')) LIKE $2 ESCAPE '\'
+	OR lower(encode(r.body, 'escape')) LIKE $2 ESCAPE '\'`,
+		order:    "r.created_at DESC",
+		protocol: protocolHTTP,
+	})
+}
+
+func (s *Store) searchTransport(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int, spec searchSpec) ([]InteractionSearchResult, error) {
+	args := []any{ownerID, needle}
+	query := `SELECT ` + webhookSearchColumns + `, ` + spec.columns + `
+` + spec.joins + `
+WHERE w.owner_id = $1
+AND (
+	` + spec.where + `
 )`
 	if webhookSlug != "" {
 		args = append(args, webhookSlug)
 		query += fmt.Sprintf("\nAND w.slug = $%d", len(args))
 	}
 	args = append(args, limit)
-	query += fmt.Sprintf("\nORDER BY r.created_at DESC\nLIMIT $%d", len(args))
+	query += fmt.Sprintf("\nORDER BY %s\nLIMIT $%d", spec.order, len(args))
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -710,44 +749,12 @@ AND (
 	}
 	defer rows.Close()
 
-	var results []RequestSearchResult
+	var results []InteractionSearchResult
 	for rows.Next() {
-		var result RequestSearchResult
+		result := InteractionSearchResult{Protocol: spec.protocol}
 		var last sql.NullTime
-		if err := rows.Scan(
-			&result.Webhook.ID,
-			&result.Webhook.Slug,
-			&result.Webhook.Name,
-			&result.Webhook.OwnerID,
-			&result.Webhook.ShareEnabled,
-			&result.Webhook.TelegramEnabled,
-			&result.Webhook.ShareNonce,
-			&result.Webhook.ResponseBody,
-			&result.Webhook.ResponseType,
-			&result.Webhook.ResponseStatus,
-			&result.Webhook.ResponseLocation,
-			&result.Webhook.ResponseHeaders,
-			&result.Webhook.CreatedAt,
-			&result.Webhook.UpdatedAt,
-			&result.Webhook.RequestCount,
-			&last,
-			&result.Request.ID,
-			&result.Request.WebhookID,
-			&result.Request.PublicID,
-			&result.Request.Method,
-			&result.Request.Path,
-			&result.Request.QueryString,
-			&result.Request.RemoteIP,
-			&result.Request.Headers,
-			&result.Request.Body,
-			&result.Request.BodyTruncated,
-			&result.Request.ContentLength,
-			&result.Request.ResponseStatusCode,
-			&result.Request.ResponseHeaders,
-			&result.Request.ResponseBody,
-			&result.Request.Note,
-			&result.Request.CreatedAt,
-		); err != nil {
+		targets := append(webhookScanTargets(&result.Webhook, &last), spec.targets(&result)...)
+		if err := rows.Scan(targets...); err != nil {
 			return nil, err
 		}
 		if last.Valid {
@@ -756,6 +763,30 @@ AND (
 		results = append(results, result)
 	}
 	return results, rows.Err()
+}
+
+// newestSearchHitsFirst merges the two per-transport result sets into the one
+// ordered list the caller asked for. Each side is already newest first, so a
+// stable sort by time keeps them in order and the cap trims to the requested
+// limit, which the per-side queries can only apply on their own.
+func newestSearchHitsFirst(httpHits, dnsHits []InteractionSearchResult, limit int) []InteractionSearchResult {
+	merged := make([]InteractionSearchResult, 0, len(httpHits)+len(dnsHits))
+	merged = append(merged, httpHits...)
+	merged = append(merged, dnsHits...)
+	sort.SliceStable(merged, func(i, j int) bool {
+		return searchHitAt(merged[i]).After(searchHitAt(merged[j]))
+	})
+	if len(merged) > limit {
+		merged = merged[:limit]
+	}
+	return merged
+}
+
+func searchHitAt(hit InteractionSearchResult) time.Time {
+	if hit.Protocol == protocolDNS {
+		return hit.DNS.CreatedAt
+	}
+	return hit.Request.CreatedAt
 }
 
 func (s *Store) GetRequest(ctx context.Context, webhookID int64, publicID string) (CapturedRequest, error) {
