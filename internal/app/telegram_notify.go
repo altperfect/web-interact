@@ -27,12 +27,16 @@ const telegramSendTimeout = 10 * time.Second
 
 var notifyHTTPMu sync.Mutex
 
-func (a *App) notifyTelegramAsync(webhook Webhook, request CapturedRequest, host string, detailURL string) {
+// notifyTelegramAsync runs one notification off the request path: it loads the
+// owner's settings, builds the messages with the caller's builder and sends
+// them. Both transports share this lifecycle, so the timeout, the settings
+// failure and the logging cannot drift apart.
+func (a *App) notifyTelegramAsync(ownerID int64, build func(context.Context) []string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 
-		settings, err := a.store.GetTelegramSettings(ctx, webhook.OwnerID)
+		settings, err := a.store.GetTelegramSettings(ctx, ownerID)
 		if err != nil {
 			if ctx.Err() == nil {
 				logNotificationError("load telegram settings", err)
@@ -40,14 +44,27 @@ func (a *App) notifyTelegramAsync(webhook Webhook, request CapturedRequest, host
 			return
 		}
 
-		messages := buildTelegramRequestMessages(webhook, request, host, detailURL, a.clientLocation(ctx, request.RemoteIP))
-		for _, message := range messages {
-			if err := sendTelegramMessage(settings, message); err != nil {
-				logNotificationError("send telegram notification", err)
-				return
-			}
+		if err := sendMessages(settings, build(ctx), sendTelegramMessage); err != nil {
+			logNotificationError("send telegram notification", err)
 		}
 	}()
+}
+
+func (a *App) notifyTelegramRequestAsync(webhook Webhook, request CapturedRequest, host string, detailURL string) {
+	a.notifyTelegramAsync(webhook.OwnerID, func(ctx context.Context) []string {
+		return buildTelegramRequestMessages(webhook, request, host, detailURL, a.clientLocation(ctx, request.RemoteIP))
+	})
+}
+
+// sendMessages delivers the messages in order and stops at the first failure, so
+// a notification that cannot be delivered is not half-sent.
+func sendMessages(settings TelegramSettings, messages []string, send func(TelegramSettings, string) error) error {
+	for _, message := range messages {
+		if err := send(settings, message); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func sendTelegramTest(settings TelegramSettings) error {

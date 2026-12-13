@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -41,5 +42,39 @@ func TestBuildTelegramRequestMessagesIncludesDetailLink(t *testing.T) {
 	}
 	if !strings.Contains(messages[0], "POST /at/magnetic-meteor-ig/login HTTP/1.1") {
 		t.Fatalf("telegram message does not include formatted request:\n%s", messages[0])
+	}
+}
+
+// Both transports send through this one loop, so the rule that a failed send
+// stops the notification is pinned here for both.
+func TestSendMessagesStopsAtTheFirstFailure(t *testing.T) {
+	sent := 0
+	failure := errors.New("telegram refused")
+	err := sendMessages(TelegramSettings{}, []string{"one", "two", "three"}, func(_ TelegramSettings, message string) error {
+		sent++
+		if message == "two" {
+			return failure
+		}
+		return nil
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("sendMessages() error = %v, want the sender's failure", err)
+	}
+	if sent != 2 {
+		t.Fatalf("sender called %d times, want 2 (it must stop after the failure)", sent)
+	}
+}
+
+func TestSendMessagesDeliversEveryMessageInOrder(t *testing.T) {
+	var sent []string
+	err := sendMessages(TelegramSettings{}, []string{"one", "two"}, func(_ TelegramSettings, message string) error {
+		sent = append(sent, message)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("sendMessages() error = %v, want nil", err)
+	}
+	if strings.Join(sent, ",") != "one,two" {
+		t.Fatalf("sender saw %v, want the messages in order", sent)
 	}
 }

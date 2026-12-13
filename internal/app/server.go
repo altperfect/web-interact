@@ -824,7 +824,7 @@ func (a *App) storeCapturedRequest(w http.ResponseWriter, r *http.Request, webho
 		request, err := a.store.CreateRequest(r.Context(), input)
 		if err == nil {
 			if webhook.TelegramEnabled {
-				a.notifyTelegramAsync(webhook, request, r.Host, a.requestDetailURL(r, webhook, request))
+				a.notifyTelegramRequestAsync(webhook, request, r.Host, a.requestDetailURL(r, webhook, request))
 			}
 			writeCaptureResponse(w, response)
 			return true

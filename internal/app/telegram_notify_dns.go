@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 )
 
 // Telegram notifications for DNS interactions. Mirrors the HTTP notification
@@ -12,23 +11,9 @@ import (
 // instead of a raw HTTP request.
 
 func (a *App) notifyTelegramDNSAsync(webhook Webhook, q DNSQuery, detailURL string) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-
-		settings, err := a.store.GetTelegramSettings(ctx, webhook.OwnerID)
-		if err != nil {
-			if ctx.Err() == nil {
-				logNotificationError("load telegram settings", err)
-			}
-			return
-		}
-
-		message := buildTelegramDNSMessage(webhook, q, detailURL, a.clientLocation(ctx, q.RemoteIP))
-		if err := sendTelegramMessage(settings, message); err != nil {
-			logNotificationError("send telegram notification", err)
-		}
-	}()
+	a.notifyTelegramAsync(webhook.OwnerID, func(ctx context.Context) []string {
+		return []string{buildTelegramDNSMessage(webhook, q, detailURL, a.clientLocation(ctx, q.RemoteIP))}
+	})
 }
 
 func buildTelegramDNSMessage(webhook Webhook, q DNSQuery, detailURL string, loc *ClientLocation) string {
