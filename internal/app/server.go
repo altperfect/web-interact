@@ -795,35 +795,46 @@ func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := a.captureResponseSnapshot(r, webhook)
+	input := RequestInput{
+		WebhookID:          webhook.ID,
+		PublicID:           publicID,
+		Method:             r.Method,
+		Path:               r.URL.Path,
+		QueryString:        r.URL.RawQuery,
+		RemoteIP:           a.clientIP(r),
+		Headers:            cloneHeaders(r.Header),
+		Body:               body,
+		BodyTruncated:      truncated,
+		ContentLength:      contentLength(r, body, truncated),
+		ResponseStatusCode: response.StatusCode,
+		ResponseHeaders:    response.Headers,
+		ResponseBody:       response.Body,
+	}
+	if !a.storeCapturedRequest(w, r, webhook, input, response) {
+		writeCapturePlain(w, http.StatusInternalServerError)
+	}
+}
+
+// storeCapturedRequest writes the request and answers the caller from the
+// channel's response settings, retrying a public-ID collision a few times. It
+// reports whether an answer was written; a caller that gets false writes the
+// plain refusal.
+func (a *App) storeCapturedRequest(w http.ResponseWriter, r *http.Request, webhook Webhook, input RequestInput, response captureResponseSnapshot) bool {
 	for i := 0; i < 5; i++ {
-		request, err := a.store.CreateRequest(r.Context(), RequestInput{
-			WebhookID:          webhook.ID,
-			PublicID:           publicID,
-			Method:             r.Method,
-			Path:               r.URL.Path,
-			QueryString:        r.URL.RawQuery,
-			RemoteIP:           a.clientIP(r),
-			Headers:            cloneHeaders(r.Header),
-			Body:               body,
-			BodyTruncated:      truncated,
-			ContentLength:      contentLength(r, body, truncated),
-			ResponseStatusCode: response.StatusCode,
-			ResponseHeaders:    response.Headers,
-			ResponseBody:       response.Body,
-		})
+		request, err := a.store.CreateRequest(r.Context(), input)
 		if err == nil {
 			if webhook.TelegramEnabled {
 				a.notifyTelegramAsync(webhook, request, r.Host, a.requestDetailURL(r, webhook, request))
 			}
 			writeCaptureResponse(w, response)
-			return
+			return true
 		}
-		publicID, err = randomBase62(32)
+		input.PublicID, err = randomBase62(32)
 		if err != nil {
 			break
 		}
 	}
-	writeCapturePlain(w, http.StatusInternalServerError)
+	return false
 }
 
 type captureResponseSnapshot struct {
