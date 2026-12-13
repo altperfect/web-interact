@@ -86,7 +86,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// resolves to no webhook: answer it plainly instead of handing back the
 	// console, which is not what the caller asked for and not what they own.
 	if underDNSZone(r.Host, a.cfg.DNSZone) {
-		writeCapturePlain(w, http.StatusNotFound, false)
+		writeCapturePlain(w, http.StatusNotFound)
 		return
 	}
 
@@ -770,28 +770,28 @@ func (a *App) sharedWebhook(w http.ResponseWriter, r *http.Request, slug string)
 func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 	slug, ok := a.captureSlugFor(r)
 	if !ok {
-		writeCapturePlain(w, http.StatusNotFound, false)
+		writeCapturePlain(w, http.StatusNotFound)
 		return
 	}
 	webhook, err := a.store.GetWebhookBySlug(r.Context(), slug)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeCapturePlain(w, http.StatusNotFound, false)
+			writeCapturePlain(w, http.StatusNotFound)
 			return
 		}
-		writeCapturePlain(w, http.StatusInternalServerError, false)
+		writeCapturePlain(w, http.StatusInternalServerError)
 		return
 	}
 
 	body, truncated, err := readLimitedBody(r.Body, a.cfg.MaxBodyBytes)
 	if err != nil {
-		writeCapturePlain(w, http.StatusBadRequest, false)
+		writeCapturePlain(w, http.StatusBadRequest)
 		return
 	}
 
 	publicID, err := randomBase62(32)
 	if err != nil {
-		writeCapturePlain(w, http.StatusInternalServerError, false)
+		writeCapturePlain(w, http.StatusInternalServerError)
 		return
 	}
 	response := a.captureResponseSnapshot(r, webhook)
@@ -823,7 +823,7 @@ func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeCapturePlain(w, http.StatusInternalServerError, false)
+	writeCapturePlain(w, http.StatusInternalServerError)
 }
 
 type captureResponseSnapshot struct {
@@ -865,13 +865,9 @@ func writeCaptureResponse(w http.ResponseWriter, response captureResponseSnapsho
 	}
 }
 
-func writeCapturePlain(w http.ResponseWriter, status int, ok bool) {
+func writeCapturePlain(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	if ok {
-		_, _ = w.Write([]byte("ok\n"))
-		return
-	}
 	_, _ = w.Write([]byte("error\n"))
 }
 
