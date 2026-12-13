@@ -27,27 +27,48 @@ const telegramSendTimeout = 10 * time.Second
 
 var notifyHTTPMu sync.Mutex
 
-// notifyTelegramAsync runs one notification off the request path: it loads the
-// owner's settings, builds the messages with the caller's builder and sends
-// them. Both transports share this lifecycle, so the timeout, the settings
-// failure and the logging cannot drift apart.
+// notifyTelegramAsync runs one notification off the request path: it takes
+// everything that must happen there — the timeout, the settings load and the
+// send — out of the handler. Both transports enter here, so neither can keep a
+// second copy of the lifecycle.
 func (a *App) notifyTelegramAsync(ownerID int64, build func(context.Context) []string) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
+	go a.deliverTelegramNotification(ownerID, build)
+}
 
-		settings, err := a.store.GetTelegramSettings(ctx, ownerID)
-		if err != nil {
-			if ctx.Err() == nil {
-				logNotificationError("load telegram settings", err)
-			}
-			return
-		}
+func (a *App) deliverTelegramNotification(ownerID int64, build func(context.Context) []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-		if err := sendMessages(settings, build(ctx), sendTelegramMessage); err != nil {
-			logNotificationError("send telegram notification", err)
-		}
-	}()
+	settings, ok := a.loadTelegramSettings(ctx, ownerID)
+	if !ok {
+		return
+	}
+	a.sendTelegramMessages(settings, build(ctx))
+}
+
+// loadTelegramSettings reports whether the owner's settings could be read; a
+// failure is logged here and decides the whole notification.
+func (a *App) loadTelegramSettings(ctx context.Context, ownerID int64) (TelegramSettings, bool) {
+	settings, err := a.store.GetTelegramSettings(ctx, ownerID)
+	if err != nil {
+		logUnlessCancelled(ctx, "load telegram settings", err)
+		return settings, false
+	}
+	return settings, true
+}
+
+func (a *App) sendTelegramMessages(settings TelegramSettings, messages []string) {
+	if err := sendMessages(settings, messages, sendTelegramMessage); err != nil {
+		logNotificationError("send telegram notification", err)
+	}
+}
+
+// logUnlessCancelled stays quiet when the error is just the deadline the
+// notification gave itself.
+func logUnlessCancelled(ctx context.Context, what string, err error) {
+	if ctx.Err() == nil {
+		logNotificationError(what, err)
+	}
 }
 
 func (a *App) notifyTelegramRequestAsync(webhook Webhook, request CapturedRequest, host string, detailURL string) {
