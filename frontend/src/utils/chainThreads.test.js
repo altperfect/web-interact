@@ -13,15 +13,16 @@ test('one chain is one line, from its first row to its last', () => {
   assert.deepEqual(segments, [{ key: 'a', top: 0, height: 144 }])
 })
 
-test('two chains reach into the gap between them instead of stopping short', () => {
+test('two chains meet in the middle of the gap between them', () => {
   const segments = threadSegments(rows(['a', 'b', 'c', 'd']), [
     ['b', 'a'],
     ['d', 'c']
   ])
-  // chain a-b: row 0 at 0..44 and row 1 at 50..94, reaching the next row's top
-  assert.deepEqual(segments[0], { key: 'a', top: 0, height: 100 })
-  // chain c-d: from the previous row's bottom to the bottom of its last
-  assert.deepEqual(segments[1], { key: 'c', top: 94, height: 100 })
+  // row 0 is 0..44, row 1 is 50..94, row 2 is 100..144: chain a-b runs to 97,
+  // half way into the 6px gap, and its neighbour starts from 97, so they meet
+  // in the middle of the gap instead of leaving it to the background
+  assert.deepEqual(segments[0], { key: 'a', top: 0, height: 97 })
+  assert.deepEqual(segments[1], { key: 'c', top: 97, height: 97 })
 })
 
 test('the ends of the list do not reach past their own rows', () => {

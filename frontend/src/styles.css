@@ -32,7 +32,8 @@
   --rail-surface: #f6f6f5;
   --chain-thread: color-mix(in srgb, var(--attention) 42%, var(--rail-surface));
   --rail-row-gap: 6px;
-  --rail-thread-fade: 12px;
+  --rail-thread-fade: 16px;
+  --rail-thread-end-alpha: 0;
   --new-indicator-dot: linear-gradient(135deg, #c8d8ef 0%, #97aed1 58%, #7f92ae 100%);
   --shadow: 0 24px 70px rgba(39, 39, 36, 0.13);
 }
@@ -643,12 +644,15 @@ h2 {
   width: 2px;
   border-radius: 1px;
   background: var(--chain-thread);
+  /* An end thins to a hairline rather than to nothing: the thread stays whole
+     through a seam, and the drop from a full line to that hairline is what makes
+     the seam visible. Fading all the way out reads as a dashed line. */
   mask-image: linear-gradient(
     to bottom,
-    transparent 0,
+    rgba(0, 0, 0, var(--rail-thread-end-alpha)) 0,
     #000 var(--rail-thread-fade),
     #000 calc(100% - var(--rail-thread-fade)),
-    transparent 100%
+    rgba(0, 0, 0, var(--rail-thread-end-alpha)) 100%
   );
 }
 
