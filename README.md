@@ -42,11 +42,11 @@ DNS capture needs one more piece: the companion resolver `dnsoob` serves the zon
 
 ## Nginx
 
-Use [configs/nginx/webhook-site.conf](configs/nginx/webhook-site.conf) as a starting point. The important pieces are:
+Use [configs/nginx/webhook-site.conf](configs/nginx/webhook-site.conf) as a starting point. The sample serves the console host and one capture host. The important pieces are:
 
 - Your console host proxies to the app container port.
 - `example.com/webhook/<data>` redirects to `https://<console host>/<data>`.
-- A wildcard host for `<slug>.<DNS_ZONE>` sends HTTP callbacks to the app. Its certificate covers exactly one label, so `a.b.<DNS_ZONE>` cannot work over TLS.
+- For DNS capture, add a server block of your own on top of the sample: `server_name *.<DNS_ZONE>` proxying to the app, with a native-capture location that passes the requested host through. The certificate covers exactly one label, so `a.b.<DNS_ZONE>` cannot work over TLS.
 - Forwarded headers are set so the app can build HTTPS links and record the original client IP.
 
 If your root domain already has a server block, copy only the two `/webhook` locations into that existing block.
