@@ -63,6 +63,100 @@
       </aside>
 
       <form v-if="pane === 'http'" class="telegram-form response-form" @submit.prevent="$emit('save')">
+        <section class="response-rules">
+          <div class="response-headers-head">
+            <span>Rules</span>
+            <button
+              class="small-action icon-only"
+              type="button"
+              title="Add a rule. The first rule that matches answers the request."
+              :disabled="form.rules.length >= RULE_LIMIT"
+              @click="$emit('add-response-rule')"
+            >
+              <Plus :size="15" :stroke-width="1.8" aria-hidden="true" />
+            </button>
+          </div>
+
+          <p v-if="!form.rules.length" class="dns-note">
+            Every capture gets the reply below. Add a rule to answer a capture differently.
+          </p>
+
+          <div
+            v-for="rule in form.rules"
+            :key="rule.id"
+            class="response-rule"
+            :class="{ open: openRuleId === rule.id }"
+          >
+            <div class="response-rule-head">
+              <button
+                class="response-rule-toggle"
+                type="button"
+                :aria-expanded="openRuleId === rule.id"
+                :aria-controls="ruleBodyId(rule.id)"
+                :title="openRuleId === rule.id ? 'Collapse this rule.' : 'Open this rule to change what it matches or answers.'"
+                @click="toggleRule(rule.id)"
+              >
+                <ChevronRight :size="15" :stroke-width="2" aria-hidden="true" />
+                <span class="response-rule-summary">{{ ruleSummary(rule) }}</span>
+              </button>
+              <span class="response-rule-meta">{{ ruleMeta(rule) }}</span>
+              <button
+                class="small-action icon-only danger-action"
+                type="button"
+                title="Remove this rule. Saved rules are untouched until you save."
+                @click="$emit('remove-response-rule', rule.id)"
+              >
+                <Trash2 :size="15" :stroke-width="1.85" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div v-if="openRuleId === rule.id" :id="ruleBodyId(rule.id)" class="response-rule-body">
+              <div class="response-rule-match">
+                <label class="field" title="The part of the capture this rule reads.">
+                  <span>On</span>
+                  <select v-model="rule.field">
+                    <option v-for="field in RULE_FIELDS" :key="field.value" :value="field.value">{{ field.label }}</option>
+                  </select>
+                </label>
+                <label v-if="rule.field === 'header'" class="field" title="Header name, matched without regard to case.">
+                  <span>Name</span>
+                  <input v-model.trim="rule.name" type="text" autocomplete="off" placeholder="User-Agent" />
+                </label>
+                <label class="field" title="How the value is compared. contains and equals ignore case, matches is a regular expression.">
+                  <span>Condition</span>
+                  <select v-model="rule.mode">
+                    <option v-for="mode in RULE_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
+                  </select>
+                </label>
+                <label class="field rule-match-value" title="The text this rule looks for.">
+                  <span>Value</span>
+                  <input v-model="rule.value" type="text" autocomplete="off" :placeholder="matchPlaceholder(rule)" />
+                </label>
+                <label class="field rule-match-status" title="Status returned to the client when this rule answers.">
+                  <span>Status</span>
+                  <input v-model.number="rule.status" type="number" :min="RULE_STATUS_MIN" :max="RULE_STATUS_MAX" />
+                </label>
+              </div>
+
+              <label class="field" title="Content-Type sent with this rule's body.">
+                <span>Content-Type</span>
+                <input v-model.trim="rule.type" type="text" autocomplete="off" placeholder="text/plain; charset=utf-8" />
+              </label>
+
+              <label class="field" title="Body returned to the client when this rule answers.">
+                <span>Answer body</span>
+                <textarea v-model="rule.body" rows="7" spellcheck="false"></textarea>
+              </label>
+            </div>
+          </div>
+
+          <p v-if="form.rules.length" class="dns-note">
+            The first rule that matches answers the request. Nothing matches, and the fields below answer it.
+          </p>
+        </section>
+
+        <hr class="response-divider" />
+
         <div class="form-grid response-grid">
           <label class="field" title="Status returned to the client instead of the capture acknowledgement.">
             <span>Status code</span>
@@ -125,7 +219,7 @@
           </div>
         </section>
 
-        <label class="field" title="Body returned to the client. The request is recorded before this body is sent.">
+        <label class="field" title="Body returned to the client.">
           <span>Response body</span>
           <textarea
             v-model="form.body"
@@ -133,6 +227,31 @@
             spellcheck="false"
           ></textarea>
         </label>
+
+        <hr class="response-divider" />
+
+        <div class="response-timing">
+          <label class="field" title="How long to wait before replying. 0 replies at once.">
+            <span>Delay before reply</span>
+            <input v-model.number="form.delayValue" type="number" min="0" />
+          </label>
+          <label class="field" title="Unit the delay is written in.">
+            <span>Unit</span>
+            <select v-model="form.delayUnit">
+              <option v-for="unit in DELAY_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</option>
+            </select>
+          </label>
+          <label class="field" title="Extra wait chosen at random up to this much, so a retry meets a different timing. 0 adds nothing.">
+            <span>Jitter</span>
+            <input v-model.number="form.jitterValue" type="number" min="0" />
+          </label>
+          <label class="field" title="Unit the jitter is written in.">
+            <span>Unit</span>
+            <select v-model="form.jitterUnit">
+              <option v-for="unit in DELAY_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</option>
+            </select>
+          </label>
+        </div>
 
         <div class="modal-actions">
           <button class="small-action primary-action" type="submit" :disabled="saving">
@@ -226,9 +345,19 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Plus, Trash2 } from '@lucide/vue'
+import { ChevronRight, Plus, Trash2 } from '@lucide/vue'
 import { DNS_RESPONSE_STRATEGIES, DNS_RESPONSE_TYPES, DNS_TTL_MAX, strategyAllowed } from '../../utils/dnsResponses'
 import { responseGuide } from '../../utils/responseHelp'
+import {
+  DELAY_UNITS,
+  RULE_FIELDS,
+  RULE_LIMIT,
+  RULE_MODES,
+  RULE_STATUS_MAX,
+  RULE_STATUS_MIN,
+  ruleMeta,
+  ruleSummary
+} from '../../utils/responseRules'
 
 const panes = [
   {
@@ -265,7 +394,17 @@ const props = defineProps({
   dnsTtlMax: { type: Number, default: DNS_TTL_MAX }
 })
 
-defineEmits(['close', 'save', 'add-header', 'remove-header', 'switch-pane', 'add-rule', 'remove-rule'])
+defineEmits([
+  'close',
+  'save',
+  'add-header',
+  'remove-header',
+  'switch-pane',
+  'add-rule',
+  'remove-rule',
+  'add-response-rule',
+  'remove-response-rule'
+])
 
 // The guide is the visible form of what the hover titles only hint at: one
 // entry per control, for whichever protocol the switch is showing.
@@ -310,6 +449,47 @@ onBeforeUnmount(() => {
 
 // Switching protocol switches the guide, so no pane inherits the other's text.
 watch(() => props.pane, closeHelp)
+
+// One rule is open at a time: the list stays a list you can read, and the rule
+// being written is the only thing that grew.
+const openRuleId = ref(null)
+
+function toggleRule(id) {
+  openRuleId.value = openRuleId.value === id ? null : id
+}
+
+function ruleBodyId(id) {
+  return `response-rule-body-${id}`
+}
+
+// A rule the operator just added opens itself, so a new rule is never a row
+// that appears to have done nothing.
+watch(
+  () => props.form.rules?.length ?? 0,
+  (length, previous) => {
+    if (length === previous + 1) openRuleId.value = props.form.rules[length - 1]?.id ?? null
+    else if (length === 0) openRuleId.value = null
+  }
+)
+
+// Selecting another channel is a different set of rules, so nothing stays open
+// across the change.
+watch(() => props.webhookName, () => {
+  openRuleId.value = null
+})
+
+const matchPlaceholders = {
+  method: 'POST',
+  path: '/admin',
+  query: 'status=paid',
+  body: 'paid',
+  header: 'sqlmap'
+}
+
+function matchPlaceholder(rule) {
+  if (rule.mode === 'regex') return '(?i)sqlmap|nikto'
+  return matchPlaceholders[rule.field] || ''
+}
 
 // A type that cannot hold addresses drops a strategy it cannot honour, so the
 // card never shows a choice the save would silently discard.

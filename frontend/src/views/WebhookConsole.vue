@@ -468,7 +468,9 @@
       @close="closeResponseModal"
       @save="saveResponseSettings"
       @add-header="addResponseHeader"
-      @remove-header="removeResponseHeader"
+            @remove-header="removeResponseHeader"
+            @add-response-rule="addResponseRule"
+            @remove-response-rule="removeResponseRule"
       @switch-pane="responsePane = $event"
       @add-rule="addDNSRule"
       @remove-rule="removeDNSRule"
@@ -522,6 +524,14 @@ import { useNotice } from '../composables/useNotice'
 import { useRequestNoteTooltip } from '../composables/useRequestNoteTooltip'
 import * as webhookApi from '../services/webhookApi'
 import { DNS_RESPONSE_LIMIT, dnsRowFromRule, dnsRowProblem, dnsRulesFromRows, emptyDNSRow } from '../utils/dnsResponses'
+import {
+  isBlankRule,
+  joinDuration,
+  newResponseRule,
+  responseRuleFromApi,
+  responseRuleToApi,
+  splitDuration
+} from '../utils/responseRules'
 import { chainFor, chainIndex } from '../utils/interactionChains'
 import {
   displayWebhookName,
@@ -672,7 +682,18 @@ const requestNoteModalOpen = ref(false)
 const requestNoteForm = ref({ note: '' })
 const requestNoteSaving = ref(false)
 const responseModalOpen = ref(false)
-const responseForm = ref({ body: '', contentType: '', statusCode: 200, location: '', headers: [] })
+const responseForm = ref({
+  body: '',
+  contentType: '',
+  statusCode: 200,
+  location: '',
+  headers: [],
+  rules: [],
+  delayValue: 0,
+  delayUnit: 'ms',
+  jitterValue: 0,
+  jitterUnit: 'ms'
+})
 const responseSaving = ref(false)
 const responsePane = ref('http')
 const dnsRows = ref([])
@@ -697,6 +718,7 @@ let audioContext = null
 let soundQueue = 0
 let playingSound = false
 let responseHeaderId = 0
+let responseRuleId = 0
 
 const { notice, showNotice } = useNotice()
 const { copiedTarget, copy } = useClipboard(showNotice)
@@ -1077,6 +1099,8 @@ function closeResponseModal() {
 }
 
 function resetResponseForm() {
+  const delay = splitDuration(selectedWebhook.value?.responseDelayMs || 0)
+  const jitter = splitDuration(selectedWebhook.value?.responseJitterMs || 0)
   responseForm.value = {
     body: selectedWebhook.value?.responseBody ?? 'ok\n',
     contentType: selectedWebhook.value?.responseContentType || 'text/plain; charset=utf-8',
@@ -1086,7 +1110,15 @@ function resetResponseForm() {
       id: nextResponseHeaderId(),
       name: header.name || '',
       value: header.value || ''
-    }))
+    })),
+    rules: (selectedWebhook.value?.responseRules || []).map((rule) => ({
+      id: nextResponseRuleId(),
+      ...responseRuleFromApi(rule)
+    })),
+    delayValue: delay.value,
+    delayUnit: delay.unit,
+    jitterValue: jitter.value,
+    jitterUnit: jitter.unit
   }
 }
 
@@ -1164,7 +1196,11 @@ function responsePayload() {
     location: responseIsRedirect.value ? responseForm.value.location : '',
     headers: responseForm.value.headers
       .filter((header) => header.name || header.value)
-      .map((header) => ({ name: header.name, value: header.value }))
+      .map((header) => ({ name: header.name, value: header.value })),
+    // A rule with no match value is a row left blank, not a rule to send.
+    rules: responseForm.value.rules.filter((rule) => !isBlankRule(rule)).map(responseRuleToApi),
+    delayMs: joinDuration(responseForm.value.delayValue, responseForm.value.delayUnit),
+    jitterMs: joinDuration(responseForm.value.jitterValue, responseForm.value.jitterUnit)
   }
 }
 
@@ -1177,6 +1213,19 @@ function addResponseHeader() {
 
 function removeResponseHeader(id) {
   responseForm.value.headers = responseForm.value.headers.filter((header) => header.id !== id)
+}
+
+function addResponseRule() {
+  responseForm.value.rules = [...responseForm.value.rules, { id: nextResponseRuleId(), ...newResponseRule() }]
+}
+
+function removeResponseRule(id) {
+  responseForm.value.rules = responseForm.value.rules.filter((rule) => rule.id !== id)
+}
+
+function nextResponseRuleId() {
+  responseRuleId += 1
+  return responseRuleId
 }
 
 function nextResponseHeaderId() {

@@ -1992,6 +1992,129 @@ h2 {
   font-size: 13px;
 }
 
+/* Rules are a list of sentences. A row reads as the sentence it holds, and
+   opening it reveals the fields that wrote that sentence — so the list stays
+   scannable however many rules a channel carries. */
+.response-rules {
+  display: grid;
+  gap: 8px;
+}
+
+.response-rule {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.response-rule.open {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.response-rule-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 3px;
+  min-height: 38px;
+}
+
+.response-rule-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  text-align: left;
+  cursor: pointer;
+}
+
+.response-rule-toggle svg {
+  flex: none;
+  color: var(--subtle);
+  transition: transform 140ms ease;
+}
+
+.response-rule.open .response-rule-toggle svg {
+  transform: rotate(90deg);
+}
+
+.response-rule-summary {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.response-rule-meta {
+  flex: none;
+  color: var(--subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.response-rule-body {
+  display: grid;
+  gap: 12px;
+  padding: 2px 12px 14px;
+}
+
+/* The match fields share one line: the row is read left to right as the
+   sentence it writes, and a rule that names a header still fits. */
+.response-rule-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.response-rule-match .field {
+  flex: 1 1 84px;
+}
+
+.response-rule-match .rule-match-value {
+  flex: 1 1 110px;
+}
+
+.response-rule-match .rule-match-status {
+  flex: 0 0 72px;
+}
+
+.response-modal .response-rule-head .small-action.icon-only {
+  width: 30px;
+  height: 30px;
+}
+
+/* A rule's body is written where it is read, so it gets the room a body needs
+   instead of the corner of a row. */
+.response-rule-body textarea {
+  min-height: 150px;
+}
+
+.response-divider {
+  height: 1px;
+  margin: 2px 0;
+  border: 0;
+  background: var(--line);
+}
+
+/* The wait is one decision written in two units, so each row pairs the number
+   with the unit it is measured in. */
+.response-timing {
+  display: grid;
+  grid-template-columns: 150px 84px;
+  gap: 12px 14px;
+}
+
+.response-timing .field select {
+  width: 100%;
+}
+
 .proxy-settings {
   padding-top: 14px;
   border-top: 1px solid var(--line);

@@ -9,6 +9,10 @@ const httpGuide = {
     'The request is recorded first, then this reply is sent. A client that receives it has already been logged.',
   entries: [
     {
+      term: 'Rules',
+      text: 'A capture that matches a rule gets that rule\'s status, type and body. The first match wins; everything else gets the reply below.'
+    },
+    {
       term: 'Status code',
       text: 'The status line the client reads. 200 accepts, 302 sends it elsewhere, and 4xx or 5xx refuses.'
     },
@@ -23,6 +27,14 @@ const httpGuide = {
     {
       term: 'Response body',
       text: 'The bytes sent back after the request is recorded. An empty body is valid.'
+    },
+    {
+      term: 'Delay before reply',
+      text: 'How long the client waits for this reply. The request is recorded first, so a wait never costs you the capture.'
+    },
+    {
+      term: 'Jitter',
+      text: 'A random extra wait, up to this much, added on top of the delay so a retry does not meet the same timing twice.'
     }
   ]
 }

@@ -758,7 +758,7 @@ func (s *Store) searchRequests(ctx context.Context, ownerID int64, needle, webho
 
 func (s *Store) searchTransport(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int, spec searchSpec) ([]InteractionSearchResult, error) {
 	args := []any{ownerID, needle}
-	query := `SELECT ` + webhookSearchColumns + `, ` + spec.columns + `
+	query := `SELECT ` + webhookCountedColumns + `, ` + spec.columns + `
 ` + spec.joins + `
 WHERE w.owner_id = $1
 AND (
