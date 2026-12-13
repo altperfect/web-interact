@@ -77,14 +77,11 @@ func parseDNSEvent(body []byte) (dnsEvent, error) {
 
 // hostSlug maps <slug>.<zone> to a slug, accepting a port and a trailing dot.
 func hostSlug(host, zone string) (string, bool) {
-	zone = strings.ToLower(strings.Trim(strings.TrimSpace(zone), "."))
+	zone = hostOnly(zone)
+	host = hostOnly(host)
 	if zone == "" || host == "" {
 		return "", false
 	}
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	suffix := "." + zone
 	if !strings.HasSuffix(host, suffix) {
 		return "", false
@@ -94,6 +91,26 @@ func hostSlug(host, zone string) (string, bool) {
 		return "", false
 	}
 	return label, true
+}
+
+// hostOnly is a host as names are compared: no port, no case, no root dot.
+func hostOnly(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+}
+
+// underDNSZone says whether the host belongs to the capture zone, whatever its
+// label count — the wildcard certificate covers one label, so a deeper name is
+// still a capture host even though it names no webhook.
+func underDNSZone(host, zone string) bool {
+	zone = hostOnly(zone)
+	host = hostOnly(host)
+	if zone == "" || host == "" {
+		return false
+	}
+	return host == zone || strings.HasSuffix(host, "."+zone)
 }
 
 func signBody(secret, body []byte) string {

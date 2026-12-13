@@ -82,6 +82,14 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A host under the capture zone is a capture surface even when its name
+	// resolves to no webhook: answer it plainly instead of handing back the
+	// console, which is not what the caller asked for and not what they own.
+	if underDNSZone(r.Host, a.cfg.DNSZone) {
+		writeCapturePlain(w, http.StatusNotFound, false)
+		return
+	}
+
 	a.serveStatic(w, r)
 }
 
