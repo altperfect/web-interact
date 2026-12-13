@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -21,7 +20,6 @@ type Config struct {
 	MaxBodyBytes      int64
 	RetentionDays     int
 	CleanupInterval   int
-	CaptureStatusCode int
 	// DNSZone enables capture on <slug>.<DNSZone> and the signed ingest
 	// endpoint. Empty zone disables both; DNSSecret must then be unset too.
 	DNSZone   string
@@ -40,7 +38,6 @@ func LoadConfig() (Config, error) {
 		MaxBodyBytes:      envInt64("MAX_BODY_BYTES", 2*1024*1024),
 		RetentionDays:     envInt("RETENTION_DAYS", 30),
 		CleanupInterval:   envInt("CLEANUP_INTERVAL_MINUTES", 60),
-		CaptureStatusCode: envInt("CAPTURE_STATUS_CODE", httpStatusOK),
 		DNSZone:           strings.ToLower(strings.Trim(strings.TrimSpace(os.Getenv("DNS_ZONE")), ".")),
 	}
 
@@ -62,10 +59,6 @@ func LoadConfig() (Config, error) {
 	if cfg.MaxBodyBytes < 1 || cfg.MaxBodyBytes > 50*1024*1024 {
 		return cfg, errors.New("MAX_BODY_BYTES must be between 1 byte and 50 MiB")
 	}
-	if cfg.CaptureStatusCode < 100 || cfg.CaptureStatusCode > 599 {
-		return cfg, fmt.Errorf("CAPTURE_STATUS_CODE must be an HTTP status code")
-	}
-
 	if secret := strings.TrimSpace(os.Getenv("DNSOOB_SECRET")); secret != "" || cfg.DNSZone != "" {
 		if cfg.DNSZone == "" {
 			return cfg, errors.New("DNSOOB_SECRET requires DNS_ZONE")
@@ -126,5 +119,3 @@ func tokenHash(token string) string {
 	sum := sha256Bytes([]byte(token))
 	return hex.EncodeToString(sum)
 }
-
-const httpStatusOK = 200
