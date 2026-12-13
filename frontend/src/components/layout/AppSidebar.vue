@@ -235,7 +235,12 @@
         </template>
       </div>
 
-      <ChainThreads v-if="!showRequestListSkeleton" :threads="threads" :scroller="scrollEl" />
+      <ChainThreads
+        v-if="!showRequestListSkeleton"
+        :threads="threads"
+        :rows="requests"
+        :scroller="scrollEl"
+      />
     </section>
   </aside>
 </template>

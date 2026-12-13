@@ -19,12 +19,16 @@
 // gives one line that cannot come apart, and the layer can fade the line at the
 // bottom of the list without touching the rows.
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { threadSegments } from '../../utils/chainThreads'
 
 const props = defineProps({
   // One entry per chain: the ids of the rows it holds, oldest first.
   threads: { type: Array, default: () => [] },
-  // The scrolling list the lines are drawn over.
-  scroller: { type: Object, default: null }
+  // The scrolling list the lines are drawn over, and the rows in it. The rows
+  // are a dependency because hiding a protocol re-lays them without changing
+  // the chains that remain.
+  scroller: { type: Object, default: null },
+  rows: { type: Array, default: () => [] }
 })
 
 const layer = ref(null)
@@ -48,24 +52,13 @@ function draw() {
   if (!scroller || !host) return
   syncEndState()
 
-  const rows = new Map()
-  for (const row of scroller.querySelectorAll('[data-row-id]')) {
-    rows.set(row.dataset.rowId, row)
-  }
-
   const hostTop = host.getBoundingClientRect().top
-  const next = []
-  for (const ids of props.threads) {
-    const first = rows.get(ids[0])
-    const last = rows.get(ids[ids.length - 1])
-    if (!first || !last) continue
-    const a = first.getBoundingClientRect()
-    const b = last.getBoundingClientRect()
-    // The rail stacks newest first, so the chain's first row is the lower one.
-    const top = Math.min(a.top, b.top)
-    next.push({ key: ids[0], top: top - hostTop, height: Math.max(a.bottom, b.bottom) - top })
+  const rows = []
+  for (const row of scroller.querySelectorAll('[data-row-id]')) {
+    const box = row.getBoundingClientRect()
+    rows.push({ id: row.dataset.rowId, top: box.top - hostTop, bottom: box.bottom - hostTop })
   }
-  segments.value = next
+  segments.value = threadSegments(rows, props.threads)
 }
 
 // A scroll frame can paint many events; measuring every one of them is wasted
@@ -99,9 +92,12 @@ onBeforeUnmount(() => {
   if (frame) cancelAnimationFrame(frame)
 })
 
-// A changed chain, or a changed list, moves the rows the line follows.
+// A changed chain, or a changed list, moves the rows the line follows. The list
+// is a dependency in its own right: switching a protocol off keeps every chain
+// that survives but re-lays every row, and a line measured against the old
+// layout sits beside the rows it claims to join.
 watch(
-  [() => props.threads, () => props.scroller],
+  [() => props.threads, () => props.rows, () => props.scroller],
   () => nextTick(draw)
 )
 </script>
