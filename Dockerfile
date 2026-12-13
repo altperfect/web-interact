@@ -28,7 +28,6 @@ RUN chmod 0555 /app/webhook-site && chmod -R a=rX /app/static
 
 ENV ADDR=:8080 \
     STATIC_DIR=/app/static \
-    COOKIE_SECURE=true \
     TRUST_PROXY=true \
     RETENTION_DAYS=30 \
     MAX_BODY_BYTES=2097152
