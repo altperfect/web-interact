@@ -1,5 +1,10 @@
 <template>
-  <div ref="layer" class="chain-threads" :class="{ 'is-at-end': atEnd }" aria-hidden="true">
+  <div
+    ref="layer"
+    class="chain-threads"
+    :class="{ 'can-scroll-up': canScrollUp, 'can-scroll-down': canScrollDown }"
+    aria-hidden="true"
+  >
     <span
       v-for="segment in segments"
       :key="segment.key"
@@ -33,16 +38,19 @@ const props = defineProps({
 
 const layer = ref(null)
 const segments = ref([])
-const atEnd = ref(true)
+const canScrollUp = ref(false)
+const canScrollDown = ref(false)
 
 let frame = 0
 
-// The line fades where the list continues past the visible edge, and stops
-// fading once the last row is in view: there is nothing below it to fade into.
-function syncEndState() {
+// The line fades at an edge the list continues past, and stops fading at an
+// edge the list has reached: there is nothing beyond it to fade into. Both
+// edges, so the top behaves the way the bottom does.
+function syncEdges() {
   const scroller = props.scroller
   if (!scroller) return
-  atEnd.value = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+  canScrollUp.value = scroller.scrollTop > 2
+  canScrollDown.value = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2
 }
 
 function draw() {
@@ -50,7 +58,7 @@ function draw() {
   const scroller = props.scroller
   const host = layer.value
   if (!scroller || !host) return
-  syncEndState()
+  syncEdges()
 
   const hostTop = host.getBoundingClientRect().top
   const rows = []

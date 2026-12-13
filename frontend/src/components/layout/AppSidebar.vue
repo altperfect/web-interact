@@ -161,86 +161,88 @@
         </div>
       </div>
 
-      <div
-        ref="scrollEl"
-        class="request-scroll"
-        :class="{ 'request-scroll-empty': selectedWebhook && requests.length === 0 && !showRequestListSkeleton }"
-        @scroll.passive="$emit('hide-note-tooltip')"
-      >
-        <div v-if="showRequestListSkeleton" class="request-skeleton-list" aria-hidden="true">
-          <div v-for="index in 6" :key="index" class="request-item request-skeleton-row">
-            <span class="skeleton-block skeleton-method"></span>
-            <span class="skeleton-block skeleton-request-path"></span>
-            <span class="request-row-actions">
-              <span class="skeleton-block skeleton-request-time"></span>
-              <span v-if="!shareMode" class="request-delete-slot"></span>
-            </span>
+      <div class="request-list">
+        <div
+          ref="scrollEl"
+          class="request-scroll"
+          :class="{ 'request-scroll-empty': selectedWebhook && requests.length === 0 && !showRequestListSkeleton }"
+          @scroll.passive="$emit('hide-note-tooltip')"
+        >
+          <div v-if="showRequestListSkeleton" class="request-skeleton-list" aria-hidden="true">
+            <div v-for="index in 6" :key="index" class="request-item request-skeleton-row">
+              <span class="skeleton-block skeleton-method"></span>
+              <span class="skeleton-block skeleton-request-path"></span>
+              <span class="request-row-actions">
+                <span class="skeleton-block skeleton-request-time"></span>
+                <span v-if="!shareMode" class="request-delete-slot"></span>
+              </span>
+            </div>
           </div>
+
+          <template v-else>
+            <div
+              v-for="request in requests"
+              :key="request.id"
+              class="request-item"
+              :data-row-id="request.id"
+              :class="{ active: selectedRequest?.id === request.id }"
+              role="button"
+              tabindex="0"
+              @click.stop="$emit('select-request', request)"
+              @keydown.enter.prevent="$emit('select-request', request)"
+              @keydown.space.prevent="$emit('select-request', request)"
+            >
+              <span class="request-method" :class="{ 'is-dns': request.protocol === 'dns' }">{{ request.method }}</span>
+              <span class="request-path">
+                <span v-if="request.protocol === 'dns'">
+                  <span>{{ request.payloadLabel || request.target }}</span>
+                </span>
+                <span v-else>{{ formatRequestPath(request, selectedWebhook?.slug || '') }}</span>
+              </span>
+              <span class="request-row-actions">
+                <span
+                  v-if="request.note && !shareMode"
+                  class="request-note-indicator"
+                  aria-label="Request note"
+                  tabindex="0"
+                  @pointerenter.stop="$emit('show-note-tooltip', $event, request.note)"
+                  @pointermove.stop="$emit('position-note-tooltip', $event)"
+                  @pointerleave.stop="$emit('hide-note-tooltip')"
+                  @focus="$emit('show-note-tooltip', $event, request.note)"
+                  @blur="$emit('hide-note-tooltip')"
+                >
+                  <StickyNote :size="13" :stroke-width="1.85" aria-hidden="true" />
+                </span>
+                <span class="request-time">{{ formatTime(request.createdAt) }}</span>
+                <span v-if="!shareMode" class="request-delete-slot">
+                  <button
+                    v-if="selectedRequest?.id === request.id"
+                    class="request-delete-button"
+                    type="button"
+                    title="Delete request"
+                    :disabled="deletingRequestId === request.id"
+                    @click.stop="$emit('delete-request', request)"
+                    @keydown.stop
+                  >
+                    <Trash2 :size="14" :stroke-width="1.85" aria-hidden="true" />
+                  </button>
+                </span>
+              </span>
+            </div>
+
+            <div v-if="selectedWebhook && requests.length === 0" class="empty-requests">
+              <p>No requests yet</p>
+            </div>
+          </template>
         </div>
 
-        <template v-else>
-          <div
-            v-for="request in requests"
-            :key="request.id"
-            class="request-item"
-            :data-row-id="request.id"
-            :class="{ active: selectedRequest?.id === request.id }"
-            role="button"
-            tabindex="0"
-            @click.stop="$emit('select-request', request)"
-            @keydown.enter.prevent="$emit('select-request', request)"
-            @keydown.space.prevent="$emit('select-request', request)"
-          >
-            <span class="request-method" :class="{ 'is-dns': request.protocol === 'dns' }">{{ request.method }}</span>
-            <span class="request-path">
-              <span v-if="request.protocol === 'dns'">
-                <span>{{ request.payloadLabel || request.target }}</span>
-              </span>
-              <span v-else>{{ formatRequestPath(request, selectedWebhook?.slug || '') }}</span>
-            </span>
-            <span class="request-row-actions">
-              <span
-                v-if="request.note && !shareMode"
-                class="request-note-indicator"
-                aria-label="Request note"
-                tabindex="0"
-                @pointerenter.stop="$emit('show-note-tooltip', $event, request.note)"
-                @pointermove.stop="$emit('position-note-tooltip', $event)"
-                @pointerleave.stop="$emit('hide-note-tooltip')"
-                @focus="$emit('show-note-tooltip', $event, request.note)"
-                @blur="$emit('hide-note-tooltip')"
-              >
-                <StickyNote :size="13" :stroke-width="1.85" aria-hidden="true" />
-              </span>
-              <span class="request-time">{{ formatTime(request.createdAt) }}</span>
-              <span v-if="!shareMode" class="request-delete-slot">
-                <button
-                  v-if="selectedRequest?.id === request.id"
-                  class="request-delete-button"
-                  type="button"
-                  title="Delete request"
-                  :disabled="deletingRequestId === request.id"
-                  @click.stop="$emit('delete-request', request)"
-                  @keydown.stop
-                >
-                  <Trash2 :size="14" :stroke-width="1.85" aria-hidden="true" />
-                </button>
-              </span>
-            </span>
-          </div>
-
-          <div v-if="selectedWebhook && requests.length === 0" class="empty-requests">
-            <p>No requests yet</p>
-          </div>
-        </template>
+        <ChainThreads
+          v-if="!showRequestListSkeleton"
+          :threads="threads"
+          :rows="requests"
+          :scroller="scrollEl"
+        />
       </div>
-
-      <ChainThreads
-        v-if="!showRequestListSkeleton"
-        :threads="threads"
-        :rows="requests"
-        :scroller="scrollEl"
-      />
     </section>
   </aside>
 </template>

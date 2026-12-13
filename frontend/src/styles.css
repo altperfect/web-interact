@@ -600,16 +600,41 @@ h2 {
    boundary. The foot of the list fades too, so a line that continues below the
    visible edge dissolves into it instead of being cut; the fade lifts once the
    last row is in view. */
+.request-list {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* The lines live in the list's own box, not the panel's: the layer is the
+   visible slice of the list, so a line cannot be drawn over the heading above
+   it, and the fades below are the edges of that slice. */
 .chain-threads {
+  --thread-edge-fade: 34px;
+  --thread-fade-top: 0px;
+  --thread-fade-bottom: 0px;
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--thread-fade-top),
+    #000 calc(100% - var(--thread-fade-bottom)),
+    transparent 100%
+  );
 }
 
-.chain-threads.is-at-end {
-  mask-image: none;
+/* A line fades where the list goes on past the edge it meets, and stops fading
+   at an edge the list has reached: nothing continues there to fade into. */
+.chain-threads.can-scroll-up {
+  --thread-fade-top: var(--thread-edge-fade);
+}
+
+.chain-threads.can-scroll-down {
+  --thread-fade-bottom: var(--thread-edge-fade);
 }
 
 .chain-thread {
