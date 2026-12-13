@@ -25,6 +25,7 @@
   --new-indicator: var(--attention);
   --selection-wash: color-mix(in srgb, var(--attention) 22%, transparent);
   --chain-thread: color-mix(in srgb, var(--attention) 42%, transparent);
+  --rail-row-gap: 6px;
   --new-indicator-dot: linear-gradient(135deg, #c8d8ef 0%, #97aed1 58%, #7f92ae 100%);
   --shadow: 0 24px 70px rgba(39, 39, 36, 0.13);
 }
@@ -517,7 +518,7 @@ h2 {
 .request-scroll {
   display: grid;
   grid-auto-rows: max-content;
-  gap: 6px;
+  gap: var(--rail-row-gap);
   min-height: 0;
   overflow: auto;
 }
@@ -575,7 +576,11 @@ h2 {
 /* A chain is drawn, not measured. Each chained row carries its own segment of
    the thread, so the rail needs no positions from the layout and the thread
    survives a resize, a re-sort, or a row arriving under the pointer. The ends
-   fade because a chain has no hard boundary, only a first and a last event. */
+   fade because a chain has no hard boundary, only a first and a last event.
+   Neighbouring segments each reach half the row gap, so they meet and the
+   thread keeps one alpha; a full gap on both sides overlaps them and the
+   doubled alpha prints a dark dot at every seam. The extra 1px is the row's
+   transparent border, which the absolute offsets skip on the way out. */
 .request-item.is-chain {
   position: relative;
 }
@@ -584,10 +589,9 @@ h2 {
   content: '';
   position: absolute;
   left: 4px;
-  top: -6px;
-  bottom: -6px;
+  top: calc(var(--rail-row-gap) / -2 - 1px);
+  bottom: calc(var(--rail-row-gap) / -2 - 1px);
   width: 2px;
-  border-radius: 2px;
   background: var(--chain-thread);
   pointer-events: none;
 }
