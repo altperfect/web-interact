@@ -21,7 +21,9 @@
   --accent-soft: #e2e3e1;
   --danger: #9c3932;
   --danger-soft: #f4e8e6;
-  --new-indicator: #4b5f77;
+  --attention: #4b5f77;
+  --new-indicator: var(--attention);
+  --selection-wash: color-mix(in srgb, var(--attention) 22%, transparent);
   --new-indicator-dot: linear-gradient(135deg, #c8d8ef 0%, #97aed1 58%, #7f92ae 100%);
   --shadow: 0 24px 70px rgba(39, 39, 36, 0.13);
 }
@@ -53,6 +55,23 @@ textarea {
 
 button {
   border: 0;
+}
+
+/* Selection is one of the browser surfaces the app themes: it takes the
+   palette's attention hue as a wash, so the highlight belongs to the console
+   instead of the browser's default blue. */
+::selection {
+  background: var(--selection-wash);
+}
+
+/* Chrome is furniture. Dragging across a pane should pick up requests and
+   record contents, never the labels the app writes about itself. */
+button,
+.overline,
+.section-label,
+.body-section-label,
+.rail-section-head {
+  user-select: none;
 }
 
 code,
