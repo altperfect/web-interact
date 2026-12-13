@@ -1,40 +1,38 @@
 <template>
-  <div class="modal-backdrop" @click="$emit('close')">
-    <section class="telegram-modal compact-modal" role="dialog" aria-modal="true" aria-labelledby="rename-webhook-title" @click.stop>
-      <header class="modal-head">
-        <div>
-          <p class="overline">Webhook</p>
-          <h2 id="rename-webhook-title">Rename webhook</h2>
-        </div>
-      </header>
+  <ModalFrame
+    title-id="rename-webhook-title"
+    title="Rename webhook"
+    overline="Webhook"
+    card-class="compact-modal"
+    @close="$emit('close')"
+  >
+    <form class="telegram-form" @submit.prevent="$emit('save')">
+      <label class="field">
+        <span>Name</span>
+        <input
+          v-model="nameModel"
+          type="text"
+          autocomplete="off"
+          required
+          :maxlength="maxSymbols"
+        />
+      </label>
 
-      <form class="telegram-form" @submit.prevent="$emit('save')">
-        <label class="field">
-          <span>Name</span>
-          <input
-            v-model="nameModel"
-            type="text"
-            autocomplete="off"
-            required
-            :maxlength="maxSymbols"
-          />
-        </label>
-
-        <div class="modal-actions">
-          <button class="small-action" type="button" :disabled="saving" @click="revertName">
-            Revert
-          </button>
-          <button class="small-action primary-action" type="submit" :disabled="saving">
-            Save changes
-          </button>
-        </div>
-      </form>
-    </section>
-  </div>
+      <div class="modal-actions">
+        <button class="small-action" type="button" :disabled="saving" @click="revertName">
+          Revert
+        </button>
+        <button class="small-action primary-action" type="submit" :disabled="saving">
+          Save changes
+        </button>
+      </div>
+    </form>
+  </ModalFrame>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import ModalFrame from './ModalFrame.vue'
 
 const props = defineProps({
   name: { type: String, default: '' },

@@ -1,37 +1,35 @@
 <template>
-  <div class="modal-backdrop" @click="$emit('close')">
-    <section class="telegram-modal compact-modal" role="dialog" aria-modal="true" aria-labelledby="request-note-title" @click.stop>
-      <header class="modal-head">
-        <div>
-          <p class="overline">Request</p>
-          <h2 id="request-note-title">Request note</h2>
-        </div>
-      </header>
+  <ModalFrame
+    title-id="request-note-title"
+    title="Request note"
+    overline="Request"
+    card-class="compact-modal"
+    @close="$emit('close')"
+  >
+    <form class="telegram-form" @submit.prevent="$emit('save')">
+      <label class="field">
+        <span>Note</span>
+        <textarea
+          v-model="noteModel"
+          rows="5"
+          :maxlength="maxSymbols"
+        ></textarea>
+        <small class="field-hint">{{ remaining }}/{{ maxSymbols }} symbols remaining</small>
+      </label>
 
-      <form class="telegram-form" @submit.prevent="$emit('save')">
-        <label class="field">
-          <span>Note</span>
-          <textarea
-            v-model="noteModel"
-            rows="5"
-            :maxlength="maxSymbols"
-          ></textarea>
-          <small class="field-hint">{{ remaining }}/{{ maxSymbols }} symbols remaining</small>
-        </label>
-
-        <div class="modal-actions">
-          <button class="small-action primary-action" type="submit" :disabled="saving">
-            <span class="button-label">Save note</span>
-          </button>
-        </div>
-      </form>
-    </section>
-  </div>
+      <div class="modal-actions">
+        <button class="small-action primary-action" type="submit" :disabled="saving">
+          <span class="button-label">Save note</span>
+        </button>
+      </div>
+    </form>
+  </ModalFrame>
 </template>
 
 <script setup>
 import { computed } from 'vue'
 import { symbolCount } from '../../utils/formatters'
+import ModalFrame from './ModalFrame.vue'
 
 const props = defineProps({
   note: { type: String, default: '' },

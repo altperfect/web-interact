@@ -1,47 +1,42 @@
 <template>
-  <div class="modal-backdrop" @click="$emit('close')">
-    <section
-      class="telegram-modal response-modal"
-      :class="{ 'showing-help': helpOpen }"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="response-settings-title"
-      @click.stop
-    >
-      <header class="modal-head response-head">
-        <div>
-          <p class="overline">Response settings</p>
-          <h2 id="response-settings-title">{{ webhookName }}</h2>
-        </div>
-        <div class="response-head-tools">
+  <ModalFrame
+    title-id="response-settings-title"
+    :title="webhookName"
+    overline="Response settings"
+    head-class="response-head"
+    :card-class="['response-modal', { 'showing-help': helpOpen }]"
+    @close="$emit('close')"
+  >
+    <template #head-tools>
+      <div class="response-head-tools">
+        <button
+          ref="helpToggle"
+          class="response-help-toggle"
+          type="button"
+          aria-controls="response-usage"
+          :aria-expanded="helpOpen"
+          :title="helpOpen ? 'Return to the response fields.' : 'What each control in this card does.'"
+          @click="toggleHelp"
+        >
+          {{ helpOpen ? 'Back' : 'Usage' }}
+        </button>
+        <div class="response-switch" role="tablist" aria-label="Response protocol">
           <button
-            ref="helpToggle"
-            class="response-help-toggle"
+            v-for="option in panes"
+            :key="option.value"
+            class="response-switch-option"
             type="button"
-            aria-controls="response-usage"
-            :aria-expanded="helpOpen"
-            :title="helpOpen ? 'Return to the response fields.' : 'What each control in this card does.'"
-            @click="toggleHelp"
+            role="tab"
+            :aria-selected="pane === option.value"
+            :class="{ active: pane === option.value }"
+            :title="option.hint"
+            @click="$emit('switch-pane', option.value)"
           >
-            {{ helpOpen ? 'Back' : 'Usage' }}
+            {{ option.label }}
           </button>
-          <div class="response-switch" role="tablist" aria-label="Response protocol">
-            <button
-              v-for="option in panes"
-              :key="option.value"
-              class="response-switch-option"
-              type="button"
-              role="tab"
-              :aria-selected="pane === option.value"
-              :class="{ active: pane === option.value }"
-              :title="option.hint"
-              @click="$emit('switch-pane', option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
         </div>
-      </header>
+      </div>
+    </template>
 
       <aside
         v-if="helpOpen"
@@ -220,13 +215,13 @@
           </button>
         </div>
       </form>
-    </section>
-  </div>
+  </ModalFrame>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
+import ModalFrame from './ModalFrame.vue'
 import { DNS_RESPONSE_LIMIT, DNS_RESPONSE_STRATEGIES, DNS_RESPONSE_TYPES, DNS_TTL_MAX, strategyAllowed } from '../../utils/dnsResponses'
 import { responseGuide } from '../../utils/responseHelp'
 
