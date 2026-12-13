@@ -1420,7 +1420,6 @@ async function deleteRequest(request = selectedRequest.value) {
     if (selectedWebhook.value?.slug !== slug) return
     const remaining = requests.value.filter((item) => item.id !== requestId)
     requests.value = remaining
-    updateSelectedWebhookCount()
     if (deletingSelected) {
       const nextRequest = remaining[currentIndex] || remaining[currentIndex - 1] || remaining[0] || null
       selectedRequest.value = nextRequest
