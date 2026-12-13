@@ -24,6 +24,7 @@
   --attention: #4b5f77;
   --new-indicator: var(--attention);
   --selection-wash: color-mix(in srgb, var(--attention) 22%, transparent);
+  --chain-thread: color-mix(in srgb, var(--attention) 42%, transparent);
   --new-indicator-dot: linear-gradient(135deg, #c8d8ef 0%, #97aed1 58%, #7f92ae 100%);
   --shadow: 0 24px 70px rgba(39, 39, 36, 0.13);
 }
@@ -569,6 +570,36 @@ h2 {
   box-shadow:
     inset 0 1px rgba(255, 255, 255, 0.46),
     inset 0 -1px rgba(127, 146, 174, 0.06);
+}
+
+/* A chain is drawn, not measured. Each chained row carries its own segment of
+   the thread, so the rail needs no positions from the layout and the thread
+   survives a resize, a re-sort, or a row arriving under the pointer. The ends
+   fade because a chain has no hard boundary, only a first and a last event. */
+.request-item.is-chain {
+  position: relative;
+}
+
+.request-item.is-chain::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--chain-thread);
+  pointer-events: none;
+}
+
+.request-item.is-chain-newest::before {
+  top: 50%;
+  background: linear-gradient(180deg, transparent 0%, var(--chain-thread) 60%);
+}
+
+.request-item.is-chain-oldest::before {
+  bottom: 50%;
+  background: linear-gradient(180deg, var(--chain-thread) 40%, transparent 100%);
 }
 
 .rail-head-tools {
@@ -2363,4 +2394,73 @@ button:disabled {
   margin: 0;
   white-space: pre-wrap;
   line-height: 1.55;
+}
+
+/* The chain reads as one more section of the detail pane, not a card: a label,
+   a count, and rows that are real buttons because each one opens its event. */
+.chain-block {
+  margin: 0 0 22px;
+}
+
+.chain-sub {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chain-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.chain-row {
+  display: grid;
+  grid-template-columns: 96px 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.chain-row:hover,
+.chain-row.is-current {
+  border-color: var(--line);
+  background: var(--panel-soft);
+}
+
+.chain-row:focus-visible {
+  border-color: var(--line-strong);
+  outline: none;
+}
+
+.chain-time {
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.chain-proto {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.chain-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

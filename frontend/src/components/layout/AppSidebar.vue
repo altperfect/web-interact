@@ -182,7 +182,12 @@
             v-for="request in requests"
             :key="request.id"
             class="request-item"
-            :class="{ active: selectedRequest?.id === request.id }"
+            :class="{
+              active: selectedRequest?.id === request.id,
+              'is-chain': chains[request.id],
+              'is-chain-newest': chains[request.id]?.newest,
+              'is-chain-oldest': chains[request.id]?.oldest
+            }"
             role="button"
             tabindex="0"
             @click.stop="$emit('select-request', request)"
@@ -281,7 +286,8 @@ defineProps({
   selectedShareUrl: { type: String, default: '' },
   copiedTarget: { type: String, default: '' },
   deletingRequestId: { type: String, default: '' },
-  highlightedWebhookSlugs: { type: Array, default: () => [] }
+  highlightedWebhookSlugs: { type: Array, default: () => [] },
+  chains: { type: Object, default: () => ({}) }
 })
 
 defineEmits([

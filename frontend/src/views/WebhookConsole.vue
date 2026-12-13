@@ -20,6 +20,7 @@
       :copied-target="copiedTarget"
       :deleting-request-id="deletingRequestId"
       :highlighted-webhook-slugs="highlightedWebhookSlugs"
+      :chains="chainMarks"
       @create-webhook="createWebhook"
       @open-telegram-modal="openTelegramModal"
       @copy="copy"
@@ -118,6 +119,13 @@
         <p class="request-origin">
           From IP <span>{{ selectedDns.remoteIp }}</span> at <span>{{ formatReadableDate(selectedDns.createdAt) }}</span>
         </p>
+
+        <InteractionChain
+          :chain="selectedChain"
+          :current-id="selectedDns.id"
+          :slug="selectedWebhook?.slug || ''"
+          @select="selectRequest"
+        />
 
         <div class="headers-list">
           <div class="section-label">Question</div>
@@ -299,6 +307,13 @@
           </template>
           <code v-else class="target-raw">{{ queryDescription.query }}</code>
         </div>
+
+        <InteractionChain
+          :chain="selectedChain"
+          :current-id="selectedRequest.id"
+          :slug="selectedWebhook?.slug || ''"
+          @select="selectRequest"
+        />
 
         <div class="headers-list">
           <div class="section-label">Headers</div>
@@ -493,6 +508,7 @@ import {
 } from '@lucide/vue'
 import AppSidebar from '../components/layout/AppSidebar.vue'
 import ClientInfoBlock from '../components/ClientInfoBlock.vue'
+import InteractionChain from '../components/detail/InteractionChain.vue'
 import SearchModal from '../components/modals/SearchModal.vue'
 import RenameWebhookModal from '../components/modals/RenameWebhookModal.vue'
 import RequestNoteModal from '../components/modals/RequestNoteModal.vue'
@@ -506,6 +522,7 @@ import { useNotice } from '../composables/useNotice'
 import { useRequestNoteTooltip } from '../composables/useRequestNoteTooltip'
 import * as webhookApi from '../services/webhookApi'
 import { DNS_RESPONSE_LIMIT, dnsRowFromRule, dnsRowProblem, dnsRulesFromRows, emptyDNSRow } from '../utils/dnsResponses'
+import { chainFor, chainIndex } from '../utils/interactionChains'
 import {
   displayWebhookName,
   formatBytes,
@@ -578,6 +595,11 @@ const visibleRequests = computed(() => {
   ]
   return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 })
+
+// Chains are read off the rows on screen, so a thread never points at a row the
+// transport switch is hiding. Keyed by id for the rail's class bindings.
+const chainMarks = computed(() => Object.fromEntries(chainIndex(visibleRequests.value)))
+const selectedChain = computed(() => chainFor(visibleRequests.value, selectedRequest.value?.id))
 
 function toggleKind(kind) {
   if (!(kind in kinds.value)) return
