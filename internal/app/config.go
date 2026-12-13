@@ -9,17 +9,17 @@ import (
 )
 
 type Config struct {
-	Addr              string
-	DatabaseURL       string
-	PublicBaseURL     string
-	AppSecret         []byte
-	CookieName        string
-	CookieSecure      bool
-	TrustProxy        bool
-	StaticDir         string
-	MaxBodyBytes      int64
-	RetentionDays     int
-	CleanupInterval   int
+	Addr            string
+	DatabaseURL     string
+	PublicBaseURL   string
+	AppSecret       []byte
+	CookieName      string
+	CookieSecure    bool
+	TrustProxy      bool
+	StaticDir       string
+	MaxBodyBytes    int64
+	RetentionDays   int
+	CleanupInterval int
 	// DNSZone enables capture on <slug>.<DNSZone> and the signed ingest
 	// endpoint. Empty zone disables both; DNSSecret must then be unset too.
 	DNSZone   string
@@ -28,17 +28,17 @@ type Config struct {
 
 func LoadConfig() (Config, error) {
 	cfg := Config{
-		Addr:              env("ADDR", ":8080"),
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		PublicBaseURL:     strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"),
-		CookieName:        env("COOKIE_NAME", "webhook_owner"),
-		CookieSecure:      envBool("COOKIE_SECURE", false),
-		TrustProxy:        envBool("TRUST_PROXY", false),
-		StaticDir:         env("STATIC_DIR", "frontend/dist"),
-		MaxBodyBytes:      envInt64("MAX_BODY_BYTES", 2*1024*1024),
-		RetentionDays:     envInt("RETENTION_DAYS", 30),
-		CleanupInterval:   envInt("CLEANUP_INTERVAL_MINUTES", 60),
-		DNSZone:           strings.ToLower(strings.Trim(strings.TrimSpace(os.Getenv("DNS_ZONE")), ".")),
+		Addr:            env("ADDR", ":8080"),
+		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		PublicBaseURL:   strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"),
+		CookieName:      env("COOKIE_NAME", "webhook_owner"),
+		CookieSecure:    envBool("COOKIE_SECURE", false),
+		TrustProxy:      envBool("TRUST_PROXY", false),
+		StaticDir:       env("STATIC_DIR", "frontend/dist"),
+		MaxBodyBytes:    envInt64("MAX_BODY_BYTES", 2*1024*1024),
+		RetentionDays:   envInt("RETENTION_DAYS", 30),
+		CleanupInterval: envInt("CLEANUP_INTERVAL_MINUTES", 60),
+		DNSZone:         strings.ToLower(strings.Trim(strings.TrimSpace(os.Getenv("DNS_ZONE")), ".")),
 	}
 
 	if cfg.DatabaseURL == "" {
