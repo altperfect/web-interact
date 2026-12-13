@@ -109,3 +109,41 @@ func TestCaptureStoresALongBodyTruncated(t *testing.T) {
 		t.Fatalf("stored body length = %d want the 4096-byte limit", len(rows[0].Body))
 	}
 }
+
+// The limit a reader passes is a count of rows, not a lower bound: asking for
+// one returns one, and asking for none gets the default rather than SQL's
+// "no rows".
+func TestListRequestsClampsTheLimitRatherThanReturningNothing(t *testing.T) {
+	store, ctx := openDNSTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "list-requests-limit")
+	if err != nil {
+		t.Fatalf("ensure owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("create webhook: %v", err)
+	}
+	a := New(Config{DNSZone: "oob.altperfect.com", MaxBodyBytes: 4096, StaticDir: t.TempDir()}, store)
+
+	for _, body := range []string{"first", "second"} {
+		req := httptest.NewRequest(http.MethodPost, "/hook", strings.NewReader(body))
+		req.Host = webhook.Slug + ".oob.altperfect.com"
+		a.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	one, err := store.ListRequests(ctx, webhook.ID, 1)
+	if err != nil {
+		t.Fatalf("list requests with limit 1: %v", err)
+	}
+	if len(one) != 1 {
+		t.Fatalf("ListRequests(limit 1) returned %d rows, want 1", len(one))
+	}
+
+	none, err := store.ListRequests(ctx, webhook.ID, 0)
+	if err != nil {
+		t.Fatalf("list requests with limit 0: %v", err)
+	}
+	if len(none) != 2 {
+		t.Fatalf("ListRequests(limit 0) returned %d rows, want the default window over both", len(none))
+	}
+}
