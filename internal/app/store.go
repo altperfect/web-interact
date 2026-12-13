@@ -229,23 +229,7 @@ const (
 
 func (s *Store) ListWebhooks(ctx context.Context, ownerID int64) ([]Webhook, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT
-	w.id,
-	w.slug,
-	w.display_name,
-	w.owner_id,
-	w.share_enabled,
-	w.telegram_enabled,
-	w.share_nonce,
-	w.response_body,
-	w.response_content_type,
-	w.response_status_code,
-	w.response_location,
-	w.response_headers,
-	w.created_at,
-	w.updated_at,
-	`+interactionCount+` AS request_count,
-	`+lastInteractionAt+` AS last_request_at
+SELECT `+webhookCountedColumns+`
 FROM webhooks w
 WHERE w.owner_id = $1
 ORDER BY w.created_at DESC
@@ -259,24 +243,7 @@ ORDER BY w.created_at DESC
 	for rows.Next() {
 		var webhook Webhook
 		var last sql.NullTime
-		if err := rows.Scan(
-			&webhook.ID,
-			&webhook.Slug,
-			&webhook.Name,
-			&webhook.OwnerID,
-			&webhook.ShareEnabled,
-			&webhook.TelegramEnabled,
-			&webhook.ShareNonce,
-			&webhook.ResponseBody,
-			&webhook.ResponseType,
-			&webhook.ResponseStatus,
-			&webhook.ResponseLocation,
-			&webhook.ResponseHeaders,
-			&webhook.CreatedAt,
-			&webhook.UpdatedAt,
-			&webhook.RequestCount,
-			&last,
-		); err != nil {
+		if err := rows.Scan(webhookScanTargets(&webhook, &last)...); err != nil {
 			return nil, err
 		}
 		if last.Valid {
@@ -297,46 +264,13 @@ func (s *Store) GetWebhookBySlug(ctx context.Context, slug string) (Webhook, err
 
 func (s *Store) getWebhook(ctx context.Context, where string, args ...any) (Webhook, error) {
 	query := fmt.Sprintf(`
-SELECT
-	w.id,
-	w.slug,
-	w.display_name,
-	w.owner_id,
-	w.share_enabled,
-	w.telegram_enabled,
-	w.share_nonce,
-	w.response_body,
-	w.response_content_type,
-	w.response_status_code,
-	w.response_location,
-	w.response_headers,
-	w.created_at,
-	w.updated_at,
-	`+interactionCount+` AS request_count,
-	`+lastInteractionAt+` AS last_request_at
+SELECT `+webhookCountedColumns+`
 FROM webhooks w
 %s
 `, where)
 	var webhook Webhook
 	var last sql.NullTime
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(
-		&webhook.ID,
-		&webhook.Slug,
-		&webhook.Name,
-		&webhook.OwnerID,
-		&webhook.ShareEnabled,
-		&webhook.TelegramEnabled,
-		&webhook.ShareNonce,
-		&webhook.ResponseBody,
-		&webhook.ResponseType,
-		&webhook.ResponseStatus,
-		&webhook.ResponseLocation,
-		&webhook.ResponseHeaders,
-		&webhook.CreatedAt,
-		&webhook.UpdatedAt,
-		&webhook.RequestCount,
-		&last,
-	)
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(webhookScanTargets(&webhook, &last)...)
 	if last.Valid {
 		webhook.LastRequestAt = &last.Time
 	}
@@ -568,7 +502,7 @@ INSERT INTO captured_requests (
 	response_body
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12::jsonb, $13)
-RETURNING id, webhook_id, public_id, method, path, query_string, remote_ip, headers, body, body_truncated, content_length, response_status_code, response_headers, response_body, note, created_at
+RETURNING `+requestPlainColumns+`
 `,
 		input.WebhookID,
 		input.PublicID,
@@ -583,24 +517,7 @@ RETURNING id, webhook_id, public_id, method, path, query_string, remote_ip, head
 		input.ResponseStatusCode,
 		responseHeaders,
 		input.ResponseBody,
-	).Scan(
-		&request.ID,
-		&request.WebhookID,
-		&request.PublicID,
-		&request.Method,
-		&request.Path,
-		&request.QueryString,
-		&request.RemoteIP,
-		&request.Headers,
-		&request.Body,
-		&request.BodyTruncated,
-		&request.ContentLength,
-		&request.ResponseStatusCode,
-		&request.ResponseHeaders,
-		&request.ResponseBody,
-		&request.Note,
-		&request.CreatedAt,
-	)
+	).Scan(requestScanTargets(&request)...)
 	return request, err
 }
 
@@ -609,7 +526,7 @@ func (s *Store) ListRequests(ctx context.Context, webhookID int64, limit int) ([
 		limit = 100
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, webhook_id, public_id, method, path, query_string, remote_ip, headers, body, body_truncated, content_length, response_status_code, response_headers, response_body, note, created_at
+SELECT `+requestPlainColumns+`
 FROM captured_requests
 WHERE webhook_id = $1
 ORDER BY created_at DESC
@@ -623,24 +540,7 @@ LIMIT $2
 	var requests []CapturedRequest
 	for rows.Next() {
 		var request CapturedRequest
-		if err := rows.Scan(
-			&request.ID,
-			&request.WebhookID,
-			&request.PublicID,
-			&request.Method,
-			&request.Path,
-			&request.QueryString,
-			&request.RemoteIP,
-			&request.Headers,
-			&request.Body,
-			&request.BodyTruncated,
-			&request.ContentLength,
-			&request.ResponseStatusCode,
-			&request.ResponseHeaders,
-			&request.ResponseBody,
-			&request.Note,
-			&request.CreatedAt,
-		); err != nil {
+		if err := rows.Scan(requestScanTargets(&request)...); err != nil {
 			return nil, err
 		}
 		requests = append(requests, request)
@@ -648,10 +548,11 @@ LIMIT $2
 	return requests, rows.Err()
 }
 
-// webhookSearchColumns and the scan-target helpers below are the webhook
-// projection both search queries read, so the two transports cannot drift on
-// what a hit carries.
-const webhookSearchColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share_enabled, w.telegram_enabled, w.share_nonce,
+// webhookCountedColumns is the webhook projection every query that reads a
+// webhook uses, carrying the two counts a console row shows. It is the list the
+// scan helper below expects, so a column cannot be added to one and forgotten
+// in the other.
+const webhookCountedColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share_enabled, w.telegram_enabled, w.share_nonce,
 	w.response_body, w.response_content_type, w.response_status_code, w.response_location, w.response_headers,
 	w.created_at, w.updated_at,
 	` + interactionCount + ` AS request_count,
@@ -660,6 +561,11 @@ const webhookSearchColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share_
 const requestColumns = `r.id, r.webhook_id, r.public_id, r.method, r.path, r.query_string, r.remote_ip, r.headers,
 	r.body, r.body_truncated, r.content_length, r.response_status_code, r.response_headers, r.response_body,
 	r.note, r.created_at`
+
+// requestPlainColumns is the same projection for the statements that read one
+// table, where the alias requestColumns carries cannot be used. It is derived,
+// so the two cannot disagree.
+var requestPlainColumns = strings.ReplaceAll(requestColumns, "r.", "")
 
 func webhookScanTargets(w *Webhook, last *sql.NullTime) []any {
 	return []any{
@@ -730,7 +636,7 @@ func (s *Store) searchRequests(ctx context.Context, ownerID int64, needle, webho
 
 func (s *Store) searchTransport(ctx context.Context, ownerID int64, needle, webhookSlug string, limit int, spec searchSpec) ([]InteractionSearchResult, error) {
 	args := []any{ownerID, needle}
-	query := `SELECT ` + webhookSearchColumns + `, ` + spec.columns + `
+	query := `SELECT ` + webhookCountedColumns + `, ` + spec.columns + `
 ` + spec.joins + `
 WHERE w.owner_id = $1
 AND (
@@ -792,27 +698,10 @@ func searchHitAt(hit InteractionSearchResult) time.Time {
 func (s *Store) GetRequest(ctx context.Context, webhookID int64, publicID string) (CapturedRequest, error) {
 	var request CapturedRequest
 	err := s.db.QueryRowContext(ctx, `
-SELECT id, webhook_id, public_id, method, path, query_string, remote_ip, headers, body, body_truncated, content_length, response_status_code, response_headers, response_body, note, created_at
+SELECT `+requestPlainColumns+`
 FROM captured_requests
 WHERE webhook_id = $1 AND public_id = $2
-`, webhookID, publicID).Scan(
-		&request.ID,
-		&request.WebhookID,
-		&request.PublicID,
-		&request.Method,
-		&request.Path,
-		&request.QueryString,
-		&request.RemoteIP,
-		&request.Headers,
-		&request.Body,
-		&request.BodyTruncated,
-		&request.ContentLength,
-		&request.ResponseStatusCode,
-		&request.ResponseHeaders,
-		&request.ResponseBody,
-		&request.Note,
-		&request.CreatedAt,
-	)
+`, webhookID, publicID).Scan(requestScanTargets(&request)...)
 	return request, err
 }
 
@@ -822,25 +711,8 @@ func (s *Store) SetRequestNote(ctx context.Context, webhookID int64, publicID st
 UPDATE captured_requests
 SET note = $3
 WHERE webhook_id = $1 AND public_id = $2
-RETURNING id, webhook_id, public_id, method, path, query_string, remote_ip, headers, body, body_truncated, content_length, response_status_code, response_headers, response_body, note, created_at
-`, webhookID, publicID, note).Scan(
-		&request.ID,
-		&request.WebhookID,
-		&request.PublicID,
-		&request.Method,
-		&request.Path,
-		&request.QueryString,
-		&request.RemoteIP,
-		&request.Headers,
-		&request.Body,
-		&request.BodyTruncated,
-		&request.ContentLength,
-		&request.ResponseStatusCode,
-		&request.ResponseHeaders,
-		&request.ResponseBody,
-		&request.Note,
-		&request.CreatedAt,
-	)
+RETURNING `+requestPlainColumns+`
+`, webhookID, publicID, note).Scan(requestScanTargets(&request)...)
 	return request, err
 }
 
