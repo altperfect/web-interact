@@ -95,7 +95,7 @@ const searchGuide = {
     },
     {
       term: '<word>',
-      text: 'Anything else searches every field at once: id, method, path, query, body, headers, note, webhook name, and DNS names.'
+      text: 'Anything else searches every field at once: id, method, path, query, body, headers, note, webhook name, DNS names, and the caller\'s network. A provider\'s name finds every request that arrived from it.'
     }
   ]
 }

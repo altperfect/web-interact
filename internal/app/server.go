@@ -832,6 +832,7 @@ func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 			ResponseBody:       response.Body,
 		})
 		if err == nil {
+			go a.recordRequestNetwork(r.Context(), request.ID, request.RemoteIP)
 			if webhook.TelegramEnabled {
 				a.notifyTelegramAsync(webhook, request, r.Host, a.requestDetailURL(r, webhook, request))
 			}
@@ -1258,6 +1259,8 @@ func (a *App) requestResponseWithNotes(r *http.Request, webhook Webhook, request
 		QueryString:        request.QueryString,
 		Target:             target,
 		RemoteIP:           request.RemoteIP,
+		ClientOrg:          request.ClientOrg,
+		ClientASN:          request.ClientASN,
 		Headers:            headers,
 		BodyText:           bodyText,
 		BodyBase64:         bodyBase64,
@@ -1360,6 +1363,8 @@ type requestDTO struct {
 	QueryString        string              `json:"queryString"`
 	Target             string              `json:"target"`
 	RemoteIP           string              `json:"remoteIp"`
+	ClientOrg          string              `json:"clientOrg"`
+	ClientASN          string              `json:"clientAsn"`
 	Headers            map[string][]string `json:"headers"`
 	BodyText           string              `json:"bodyText"`
 	BodyBase64         string              `json:"bodyBase64"`

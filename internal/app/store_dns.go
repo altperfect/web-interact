@@ -11,7 +11,7 @@ import (
 
 // Store methods for DNS rows and for the protocol-neutral interaction list.
 
-const dnsQueryColumns = `id, webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, answer, ttl, note, created_at`
+const dnsQueryColumns = `id, webhook_id, public_id, source_id, qname, qtype, channel, remote_ip, client_org, client_asn, answer, ttl, note, created_at`
 
 // dnsQueryColumnsQualified is dnsQueryColumns as a join against webhooks needs
 // it, every column carrying the q alias.
@@ -28,7 +28,7 @@ func qualifyColumns(alias, columns string) string {
 }
 
 func dnsScanTargets(q *DNSQuery) []any {
-	return []any{&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt}
+	return []any{&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.ClientOrg, &q.ClientASN, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt}
 }
 
 func scanDNSQuery(row interface{ Scan(...any) error }) (DNSQuery, error) {
@@ -54,14 +54,22 @@ var dnsSearchSpec = searchSpec{
 	OR lower(q.qtype) LIKE $2 ESCAPE '\'
 	OR lower(q.channel) LIKE $2 ESCAPE '\'
 	OR lower(q.remote_ip) LIKE $2 ESCAPE '\'
-	OR lower(q.answer) LIKE $2 ESCAPE '\'
-	OR lower(q.note) LIKE $2 ESCAPE '\'`,
+	OR lower(q.remote_ip) LIKE $2 ESCAPE '\'
+	OR lower(q.client_org) LIKE $2 ESCAPE '\'
+	OR lower(q.client_asn) LIKE $2 ESCAPE '\'
+	OR lower(q.answer) LIKE $2 ESCAPE '\'`,
 	fields: map[string]string{
 		searchFieldIP:   `q.remote_ip`,
 		searchFieldType: `q.qtype`,
 	},
 	order:    "q.created_at DESC, q.id DESC",
 	protocol: protocolDNS,
+}
+
+// SetDNSQueryClientNetwork records which network a name was asked from, once
+// the lookup has answered. Like the HTTP half it runs after the row is stored.
+func (s *Store) SetDNSQueryClientNetwork(ctx context.Context, id int64, org, asn string) error {
+	return s.setClientNetwork(ctx, "dns_queries", id, org, asn)
 }
 
 // CreateDNSQuery inserts one query. A repeated SourceID is a no-op so a
@@ -79,7 +87,7 @@ func (s *Store) CreateDNSQuery(ctx context.Context, in DNSQueryInput) (DNSQueryR
 		ON CONFLICT (source_id) DO NOTHING
 		RETURNING `+dnsQueryColumns,
 		in.WebhookID, in.PublicID, in.SourceID, in.QName, in.QType, in.Channel, in.RemoteIP, in.Answer, in.TTL, in.Note, at,
-	).Scan(&q.ID, &q.WebhookID, &q.PublicID, &q.SourceID, &q.QName, &q.QType, &q.Channel, &q.RemoteIP, &q.Answer, &q.TTL, &q.Note, &q.CreatedAt)
+	).Scan(dnsScanTargets(&q)...)
 	if err == nil {
 		return DNSQueryResult{Query: q, Inserted: true}, nil
 	}

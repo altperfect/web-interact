@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { formatSearchResultTarget, searchResultRow } from './formatters.js'
+import { formatClientNetwork, formatSearchResultTarget, searchResultRow } from './formatters.js'
 
 // One box searches both feeds. A name that only ever reached us over DNS has to
 // render a result row like any HTTP hit, or the operator searches, sees an
@@ -62,7 +62,8 @@ test('a row tolerates a hit with nothing in it', () => {
     method: '',
     target: '/',
     time: '',
-    remoteIp: ''
+    remoteIp: '',
+    network: ''
   })
 
   // protocol says dns but the payload is missing: the row stays blank, and the
@@ -80,4 +81,37 @@ test('formatSearchResultTarget only reads the request half', () => {
   assert.equal(formatSearchResultTarget({ request: { path: '/at/slug/deep/path' }, webhookSlug: 'slug' }), '/deep/path')
   assert.equal(formatSearchResultTarget({ request: { path: '/at/slug' }, webhookSlug: 'slug' }), '/')
   assert.equal(formatSearchResultTarget({ protocol: 'dns', dnsQuery: { qName: 'x.oob.test' } }), '/')
+})
+
+// The network a caller came from is written after the capture has been
+// answered, so a row shows the address alone until the lookup has named one.
+test('a row shows the network a caller came from once it is known', () => {
+  const row = searchResultRow({
+    webhookSlug: 'w',
+    protocol: 'http',
+    request: {
+      id: 'x',
+      method: 'GET',
+      path: '/at/w/one',
+      target: '/at/w/one',
+      remoteIp: '203.0.113.7',
+      clientOrg: 'Cloudflare, Inc.',
+      clientAsn: 'AS13335'
+    }
+  })
+  assert.equal(row.network, 'AS13335 Cloudflare, Inc.')
+
+  const unresolved = searchResultRow({
+    webhookSlug: 'w',
+    protocol: 'http',
+    request: { id: 'y', remoteIp: '203.0.113.7' }
+  })
+  assert.equal(unresolved.network, '', 'a row with no recorded network claimed one')
+})
+
+test('a network with only one half reads as that half', () => {
+  assert.equal(formatClientNetwork({ clientAsn: 'AS13335' }), 'AS13335')
+  assert.equal(formatClientNetwork({ clientOrg: 'Cloudflare, Inc.' }), 'Cloudflare, Inc.')
+  assert.equal(formatClientNetwork({}), '')
+  assert.equal(formatClientNetwork(undefined), '')
 })

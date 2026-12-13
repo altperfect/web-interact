@@ -54,8 +54,21 @@ function dnsSearchResultRow(result) {
     method: query.qType || '',
     target: query.qName || '',
     time: query.createdAt || '',
-    remoteIp: query.remoteIp || ''
+    remoteIp: query.remoteIp || '',
+    network: formatClientNetwork(query)
   }
+}
+
+// A recorded network reads as one line beside the address it was resolved
+// from: "AS13335 Cloudflare, Inc.". A row whose lookup has not answered, or an
+// address with no network to name, shows only the address it came from.
+export function formatClientNetwork(client) {
+  const asn = client?.clientAsn || ''
+  const org = client?.clientOrg || ''
+  if (asn && org) {
+    return `${asn} ${org}`
+  }
+  return asn || org
 }
 
 function httpSearchResultRow(result) {
@@ -66,7 +79,8 @@ function httpSearchResultRow(result) {
     method: request.method || '',
     target: formatSearchResultTarget(result),
     time: request.createdAt || '',
-    remoteIp: request.remoteIp || ''
+    remoteIp: request.remoteIp || '',
+    network: formatClientNetwork(request)
   }
 }
 

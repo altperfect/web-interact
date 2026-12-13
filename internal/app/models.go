@@ -76,6 +76,8 @@ type CapturedRequest struct {
 	Path               string
 	QueryString        string
 	RemoteIP           string
+	ClientOrg          string
+	ClientASN          string
 	Headers            json.RawMessage
 	Body               []byte
 	BodyTruncated      bool
@@ -99,6 +101,8 @@ type DNSQuery struct {
 	QType     string    `json:"qType"`
 	Channel   string    `json:"channel"`
 	RemoteIP  string    `json:"remoteIp"`
+	ClientOrg string    `json:"clientOrg"`
+	ClientASN string    `json:"clientAsn"`
 	Answer    string    `json:"answer"`
 	TTL       int       `json:"ttl"`
 	Note      string    `json:"note"`

@@ -131,7 +131,10 @@ func TestARuleSetIsRefusedWhenItCouldNotBeAnswered(t *testing.T) {
 }
 
 func TestAWaitIsRefusedWhenItIsOutOfBounds(t *testing.T) {
-	for _, tc := range []struct{ name string; delay, jitter int }{
+	for _, tc := range []struct {
+		name          string
+		delay, jitter int
+	}{
 		{"a negative delay", -1, 0},
 		{"a negative jitter", 0, -1},
 		{"a delay longer than the cap", maxResponseDelayMS + 1, 0},

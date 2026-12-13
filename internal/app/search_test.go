@@ -19,6 +19,12 @@ func openSearchTestStore(t *testing.T) (*Store, context.Context) {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
+	// The suite truncates webhooks, so it refuses a database that is not named
+	// as a test one. Pointing TEST_DATABASE_URL at the database the console
+	// serves from takes the operator's captures with it.
+	if !strings.Contains(url, "_test") {
+		t.Fatal("TEST_DATABASE_URL does not name a test database; the suite truncates webhooks")
+	}
 	ctx := context.Background()
 	store, err := OpenStore(ctx, url)
 	if err != nil {
@@ -317,4 +323,102 @@ func sameStrings(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+// The caller's network is what an operator names when they want every request
+// from one provider at once. The lookup answers after the capture, so the row
+// exists before its network does: the column is written later, and both the
+// word and the address find the row it was written to.
+func TestSearchFindsARequestByItsCallersNetwork(t *testing.T) {
+	store, ctx := openSearchTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "search-network")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	known, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "search-network-known",
+		Method:    "GET",
+		Path:      "/at/" + webhook.Slug + "/one",
+		RemoteIP:  "203.0.113.7",
+	})
+	if err != nil {
+		t.Fatalf("known request: %v", err)
+	}
+	if err := store.SetRequestClientNetwork(ctx, known.ID, "Cloudflare, Inc.", "AS13335"); err != nil {
+		t.Fatalf("record network: %v", err)
+	}
+	if _, err := store.CreateRequest(ctx, RequestInput{
+		WebhookID: webhook.ID,
+		PublicID:  "search-network-quiet",
+		Method:    "GET",
+		Path:      "/at/" + webhook.Slug + "/two",
+		RemoteIP:  "198.51.100.4",
+	}); err != nil {
+		t.Fatalf("quiet request: %v", err)
+	}
+
+	// The name and the number the provider is known by both find the one row
+	// that carries them, and nothing else.
+	for _, query := range []string{"cloudflare", "AS13335", "inc."} {
+		hits, err := store.SearchInteractions(ctx, owner.ID, query, "", 20)
+		if err != nil {
+			t.Fatalf("%q: %v", query, err)
+		}
+		if len(hits) != 1 || hits[0].Request.PublicID != "search-network-known" {
+			t.Fatalf("%q: got %d hits, want the one request from Cloudflare", query, len(hits))
+		}
+	}
+
+	// ip: names an address. A provider's name is not an address, so it reads
+	// nothing; the address itself still finds the row.
+	if hits, err := store.SearchInteractions(ctx, owner.ID, "ip:cloudflare", "", 20); err != nil {
+		t.Fatalf("ip:cloudflare: %v", err)
+	} else if len(hits) != 0 {
+		t.Fatalf("ip:cloudflare found %d hits; ip: reads addresses only", len(hits))
+	}
+	if hits, err := store.SearchInteractions(ctx, owner.ID, "ip:203.0.113.7", "", 20); err != nil {
+		t.Fatalf("ip:203.0.113.7: %v", err)
+	} else if len(hits) != 1 {
+		t.Fatalf("ip:203.0.113.7 found %d hits, want 1", len(hits))
+	}
+}
+
+// The resolved half records a network the same way, so a name asked from a
+// provider is findable by the provider.
+func TestSearchFindsADNSQueryByItsCallersNetwork(t *testing.T) {
+	store, ctx := openSearchTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "search-network-dns")
+	if err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("webhook: %v", err)
+	}
+	row, err := store.CreateDNSQuery(ctx, DNSQueryInput{
+		WebhookID: webhook.ID,
+		SourceID:  "search-network-dns",
+		QName:     "lookup." + webhook.Slug + ".oob.test",
+		QType:     "A",
+		Channel:   webhook.Slug,
+		RemoteIP:  "203.0.113.7",
+	})
+	if err != nil {
+		t.Fatalf("dns query: %v", err)
+	}
+	if err := store.SetDNSQueryClientNetwork(ctx, row.Query.ID, "Cloudflare, Inc.", "AS13335"); err != nil {
+		t.Fatalf("record network: %v", err)
+	}
+	hits, err := store.SearchInteractions(ctx, owner.ID, "cloudflare", "", 20)
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Protocol != protocolDNS {
+		t.Fatalf("got %d hits, want the one DNS query from Cloudflare", len(hits))
+	}
 }

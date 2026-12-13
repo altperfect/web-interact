@@ -79,6 +79,7 @@
                 <span>{{ result.webhookName || result.webhookSlug }}</span>
                 <span>{{ formatTime(row.time) }}</span>
                 <span>{{ row.remoteIp }}</span>
+                <span v-if="row.network">{{ row.network }}</span>
               </span>
             </span>
           </button>

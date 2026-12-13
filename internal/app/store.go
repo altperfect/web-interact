@@ -126,6 +126,8 @@ ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAUL
 ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS response_status_code INTEGER NOT NULL DEFAULT 200;
 ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS response_headers JSONB NOT NULL DEFAULT '[{"name":"Content-Type","value":"text/plain; charset=utf-8"}]'::jsonb;
 ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS response_body TEXT NOT NULL DEFAULT E'ok\n';
+ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS client_org TEXT NOT NULL DEFAULT '';
+ALTER TABLE captured_requests ADD COLUMN IF NOT EXISTS client_asn TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS captured_requests_webhook_created_idx ON captured_requests(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS captured_requests_created_idx ON captured_requests(created_at);
@@ -146,6 +148,8 @@ CREATE TABLE IF NOT EXISTS dns_queries (
 );
 ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS answer TEXT NOT NULL DEFAULT '';
 ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS ttl INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS client_org TEXT NOT NULL DEFAULT '';
+ALTER TABLE dns_queries ADD COLUMN IF NOT EXISTS client_asn TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS dns_queries_webhook_created_idx ON dns_queries(webhook_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS dns_queries_created_idx ON dns_queries(created_at);
 
@@ -684,7 +688,8 @@ const webhookCountedColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share
 	` + interactionCount + ` AS request_count,
 	` + lastInteractionAt + ` AS last_request_at`
 
-const requestColumns = `r.id, r.webhook_id, r.public_id, r.method, r.path, r.query_string, r.remote_ip, r.headers,
+const requestColumns = `r.id, r.webhook_id, r.public_id, r.method, r.path, r.query_string, r.remote_ip,
+	r.client_org, r.client_asn, r.headers,
 	r.body, r.body_truncated, r.content_length, r.response_status_code, r.response_headers, r.response_body,
 	r.note, r.created_at`
 
@@ -699,10 +704,26 @@ func webhookScanTargets(w *Webhook, last *sql.NullTime) []any {
 
 func requestScanTargets(r *CapturedRequest) []any {
 	return []any{
-		&r.ID, &r.WebhookID, &r.PublicID, &r.Method, &r.Path, &r.QueryString, &r.RemoteIP, &r.Headers,
+		&r.ID, &r.WebhookID, &r.PublicID, &r.Method, &r.Path, &r.QueryString, &r.RemoteIP,
+		&r.ClientOrg, &r.ClientASN, &r.Headers,
 		&r.Body, &r.BodyTruncated, &r.ContentLength, &r.ResponseStatusCode, &r.ResponseHeaders, &r.ResponseBody,
 		&r.Note, &r.CreatedAt,
 	}
+}
+
+// setClientNetwork writes the network a caller came from onto the table that
+// holds the row. Both feeds record the same pair, and the table is a constant
+// at every call site, never user input.
+func (s *Store) setClientNetwork(ctx context.Context, table string, id int64, org, asn string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE `+table+` SET client_org = $2, client_asn = $3 WHERE id = $1`, id, org, asn)
+	return err
+}
+
+// SetRequestClientNetwork records which network a caller came from. It is
+// written after the capture has been answered, so the row is already the
+// operator's before the lookup is even attempted.
+func (s *Store) SetRequestClientNetwork(ctx context.Context, id int64, org, asn string) error {
+	return s.setClientNetwork(ctx, "captured_requests", id, org, asn)
 }
 
 // SearchInteractions finds a needle across both feeds. The operator types a
@@ -769,7 +790,9 @@ func (s *Store) searchRequests(ctx context.Context, ownerID int64, filter search
 	OR lower(r.remote_ip) LIKE $2 ESCAPE '\'
 	OR lower(r.note) LIKE $2 ESCAPE '\'
 	OR lower(r.headers::text) LIKE $2 ESCAPE '\'
-	OR lower(encode(r.body, 'escape')) LIKE $2 ESCAPE '\'`,
+	OR lower(encode(r.body, 'escape')) LIKE $2 ESCAPE '\'
+	OR lower(r.client_org) LIKE $2 ESCAPE '\'
+	OR lower(r.client_asn) LIKE $2 ESCAPE '\'`,
 		fields: map[string]string{
 			searchFieldUA:   `r.headers->'User-Agent'->>0`,
 			searchFieldBody: `encode(r.body, 'escape')`,

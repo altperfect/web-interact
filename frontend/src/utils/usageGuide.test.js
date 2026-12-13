@@ -90,3 +90,11 @@ test('a chip narrows what is typed instead of replacing it', () => {
   assert.equal(stripSearchPrefix('  ip:203.0.113.7  '), '203.0.113.7')
   assert.equal(stripSearchPrefix('cloudflare'), 'cloudflare')
 })
+
+// The search reads the caller's network, so the guide that lists what a search
+// reaches has to name it, or the feature is undiscoverable.
+test('the guide says a bare word reaches the caller network', () => {
+  const word = usageGuideForSearch().entries.find((entry) => entry.term === '<word>')
+  assert.ok(word, 'the guide has no entry for a bare word')
+  assert.ok(word.text.includes('network'), 'the guide does not name the caller network')
+})
