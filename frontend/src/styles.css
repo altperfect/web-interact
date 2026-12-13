@@ -1695,6 +1695,14 @@ h2 {
   text-align: right;
 }
 
+/* A full-width note under an input rather than a counter beside it. */
+.field-note {
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 520;
+  text-align: left;
+}
+
 .response-form {
   gap: 14px;
 }

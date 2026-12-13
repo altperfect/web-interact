@@ -46,11 +46,11 @@ const dnsGuide = {
     },
     {
       term: 'Strategy',
-      text: 'All values sends the list in one reply. Round-robin sends one value per query, in turn. Rebind sends a different address on every query, for address types only.'
+      text: 'All values sends the list in one reply. Round-robin sends one value per query, in turn. Rebind answers the capture address first, then walks the values below on each later query, so a client that keeps asking lands on them. Address types only.'
     },
     {
       term: 'Values',
-      text: 'One value per line, in the order you want them used.'
+      text: 'One value per line, in the order they are used. For rebind these are the addresses the name moves to; the capture address answers first and does not go here.'
     }
   ]
 }

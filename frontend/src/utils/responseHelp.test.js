@@ -24,6 +24,14 @@ test('the dns guide names the wildcard, the ttl, and every strategy', () => {
   }
 })
 
+test('the dns guide says the capture address answers first when rebinding', () => {
+  const entries = responseGuide('dns').entries
+  const strategy = entries.find((entry) => entry.term === 'Strategy')
+  assert.match(strategy.text, /capture address/, 'rebind never says which address answers first')
+  const values = entries.find((entry) => entry.term === 'Values')
+  assert.match(values.text, /rebind/i, 'values never says what they mean for rebinding')
+})
+
 test('the http guide names the status, the headers, and the body', () => {
   const text = responseGuide('http').entries.map((entry) => `${entry.term} ${entry.text}`).join(' ')
   for (const word of ['Status code', 'headers', 'body']) {

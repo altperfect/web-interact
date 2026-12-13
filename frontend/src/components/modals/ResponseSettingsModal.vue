@@ -174,7 +174,7 @@
               </label>
               <label class="field" title="Seconds a resolver may cache this answer. Default 60, maximum 86400.">
                 <span>TTL</span>
-                <input v-model.number="row.ttl" type="number" min="0" :max="dnsTtlMax" />
+                <input v-model.number="row.ttl" type="number" min="1" :max="dnsTtlMax" />
               </label>
               <label class="field" title="How the values are handed out: all of them, one after another, or alternating addresses for rebinding.">
                 <span>Strategy</span>
@@ -207,6 +207,9 @@
                 spellcheck="false"
                 :placeholder="valuePlaceholder(row.type)"
               ></textarea>
+              <small v-if="row.strategy === 'rebind'" class="field-note">
+                The capture address answers first. These values follow on later lookups.
+              </small>
             </label>
           </div>
         </section>
