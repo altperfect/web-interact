@@ -169,18 +169,18 @@
               <label class="field" title="Record type. A and AAAA carry addresses, CNAME and NS carry names, TXT carries text.">
                 <span>Type</span>
                 <select v-model="row.type" @change="onTypeChange(row)">
-                  <option v-for="type in dnsTypes" :key="type" :value="type">{{ type }}</option>
+                  <option v-for="type in DNS_RESPONSE_TYPES" :key="type" :value="type">{{ type }}</option>
                 </select>
               </label>
               <label class="field" title="Seconds a resolver may cache this answer. Default 60, maximum 86400.">
                 <span>TTL</span>
-                <input v-model.number="row.ttl" type="number" min="1" :max="dnsTtlMax" />
+                <input v-model.number="row.ttl" type="number" min="1" :max="DNS_TTL_MAX" />
               </label>
               <label class="field" title="How the values are handed out: all of them, one after another, or alternating addresses for rebinding.">
                 <span>Strategy</span>
                 <select v-model="row.strategy">
                   <option
-                    v-for="strategy in dnsStrategies"
+                    v-for="strategy in DNS_RESPONSE_STRATEGIES"
                     :key="strategy.value"
                     :value="strategy.value"
                     :disabled="!strategyAllowed(row.type, strategy.value)"
@@ -259,10 +259,7 @@ const props = defineProps({
   pane: { type: String, default: 'http' },
   dnsRows: { type: Array, default: () => [] },
   dnsLoading: { type: Boolean, default: false },
-  dnsLimit: { type: Number, default: 20 },
-  dnsTypes: { type: Array, default: () => DNS_RESPONSE_TYPES },
-  dnsStrategies: { type: Array, default: () => DNS_RESPONSE_STRATEGIES },
-  dnsTtlMax: { type: Number, default: DNS_TTL_MAX }
+  dnsLimit: { type: Number, default: 20 }
 })
 
 defineEmits(['close', 'save', 'add-header', 'remove-header', 'switch-pane', 'add-rule', 'remove-rule'])
