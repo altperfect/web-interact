@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChains, chainFor, chainIndex, CHAIN_WINDOW_MS } from './interactionChains.js'
+import { buildChains, chainFor, chainIndex, callerAddress, CHAIN_WINDOW_MS } from './interactionChains.js'
 
 // One address, two lookups and the request that carries what they named: the
 // three events are one interaction, so they read as one chain.
@@ -101,4 +101,63 @@ test('chainIndex marks the ends of each chain so the rail can draw one thread', 
 
 test('the default window is two minutes', () => {
   assert.equal(CHAIN_WINDOW_MS, 120_000)
+})
+
+// A lookup comes from the browser's resolver, the call from the browser itself,
+// so the two addresses differ. They are still one interaction: the lookup named
+// the host that was about to call back.
+test('a lookup and the call it announced are one chain, across addresses', () => {
+  const chains = buildChains([
+    { id: 'dns-1', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
+    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(12) }
+  ])
+  assert.equal(chains.length, 1)
+  assert.deepEqual(chains[0].map((item) => item.id), ['dns-1', 'http-1'])
+})
+
+test('the whole visit is one chain: every lookup and every call in it', () => {
+  const chains = buildChains([
+    { id: 'dns-a', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
+    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(11) },
+    { id: 'dns-aaaa', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(12) },
+    { id: 'http-2', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(13) }
+  ])
+  assert.equal(chains.length, 1)
+  assert.deepEqual(chains[0].map((item) => item.id), ['dns-a', 'http-1', 'dns-aaaa', 'http-2'])
+})
+
+test('a call long after the lookup is not the call it announced', () => {
+  const chains = buildChains([
+    { id: 'dns-1', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
+    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(40) }
+  ], { lookupWindowMs: 10_000 })
+  assert.deepEqual(chains, [])
+})
+
+test('two visits keep their own chains', () => {
+  const chains = buildChains([
+    { id: 'dns-a', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
+    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(11) },
+    { id: 'dns-b', protocol: 'dns', remoteIp: '9.9.9.9', createdAt: at(60) },
+    { id: 'http-2', protocol: 'http', remoteIp: '198.51.100.9', createdAt: at(61) }
+  ])
+  assert.equal(chains.length, 2)
+  assert.deepEqual(chains[0].map((item) => item.id), ['dns-a', 'http-1'])
+  assert.deepEqual(chains[1].map((item) => item.id), ['dns-b', 'http-2'])
+})
+
+test('the caller is the address that made the calls, not the resolver that looked the name up', () => {
+  const chains = buildChains([
+    { id: 'dns-a', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
+    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(11) }
+  ])
+  assert.equal(callerAddress(chains[0]), '203.0.113.7')
+})
+
+test('a chain of lookups only reports the address it has', () => {
+  assert.equal(callerAddress([
+    { id: 'dns-a', protocol: 'dns', remoteIp: '1.1.1.1' },
+    { id: 'dns-b', protocol: 'dns', remoteIp: '1.1.1.1' }
+  ]), '1.1.1.1')
+  assert.equal(callerAddress([]), '')
 })

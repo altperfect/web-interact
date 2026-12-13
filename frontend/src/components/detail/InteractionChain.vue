@@ -1,7 +1,7 @@
 <template>
   <div v-if="chain.length > 1" class="chain-block">
     <div class="section-label">Interaction chain</div>
-    <p class="chain-sub">{{ chain.length }} events &middot; {{ chain[0].remoteIp }}</p>
+    <p class="chain-sub">{{ chain.length }} events &middot; {{ caller }}</p>
     <ol class="chain-rows">
       <li v-for="item in chain" :key="item.id">
         <button
@@ -21,7 +21,9 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { formatRequestPath, formatTime } from '../../utils/formatters'
+import { callerAddress } from '../../utils/interactionChains'
 
 const props = defineProps({
   chain: { type: Array, default: () => [] },
@@ -30,6 +32,10 @@ const props = defineProps({
 })
 
 defineEmits(['select'])
+
+// A chain may open with a lookup from the caller's resolver, so the caller is
+// the address behind the calls, not whatever the first row happens to show.
+const caller = computed(() => callerAddress(props.chain))
 
 // The rail already knows how to name a row; the chain names it the same way so
 // a row here and a row there are recognisably the same event.
