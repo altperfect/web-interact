@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS webhooks (
 	response_status_code INTEGER NOT NULL DEFAULT 200,
 	response_location TEXT NOT NULL DEFAULT '',
 	response_headers JSONB NOT NULL DEFAULT '[]'::jsonb,
+	response_rules JSONB NOT NULL DEFAULT '[]'::jsonb,
+	response_delay_ms INTEGER NOT NULL DEFAULT 0,
+	response_jitter_ms INTEGER NOT NULL DEFAULT 0,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -81,6 +84,9 @@ ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_content_type TEXT NOT NUL
 ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_status_code INTEGER NOT NULL DEFAULT 200;
 ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_location TEXT NOT NULL DEFAULT '';
 ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_headers JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_rules JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_delay_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS response_jitter_ms INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS webhooks_owner_id_idx ON webhooks(owner_id);
 
@@ -191,7 +197,7 @@ func (s *Store) CreateWebhook(ctx context.Context, ownerID int64) (Webhook, erro
 INSERT INTO webhooks (slug, display_name, owner_id, share_nonce)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (slug) DO NOTHING
-RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at
+RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, response_rules, response_delay_ms, response_jitter_ms, created_at, updated_at
 `, slug, slug, ownerID, nonce).Scan(
 			&webhook.ID,
 			&webhook.Slug,
@@ -205,6 +211,9 @@ RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, sha
 			&webhook.ResponseStatus,
 			&webhook.ResponseLocation,
 			&webhook.ResponseHeaders,
+			&webhook.ResponseRules,
+			&webhook.ResponseDelayMS,
+			&webhook.ResponseJitterMS,
 			&webhook.CreatedAt,
 			&webhook.UpdatedAt,
 		)
@@ -296,27 +305,9 @@ func (s *Store) GetWebhookBySlug(ctx context.Context, slug string) (Webhook, err
 }
 
 func (s *Store) getWebhook(ctx context.Context, where string, args ...any) (Webhook, error) {
-	query := fmt.Sprintf(`
-SELECT
-	w.id,
-	w.slug,
-	w.display_name,
-	w.owner_id,
-	w.share_enabled,
-	w.telegram_enabled,
-	w.share_nonce,
-	w.response_body,
-	w.response_content_type,
-	w.response_status_code,
-	w.response_location,
-	w.response_headers,
-	w.created_at,
-	w.updated_at,
-	`+interactionCount+` AS request_count,
-	`+lastInteractionAt+` AS last_request_at
+	query := `SELECT ` + webhookCountedColumns + `
 FROM webhooks w
-%s
-`, where)
+` + where
 	var webhook Webhook
 	var last sql.NullTime
 	err := s.db.QueryRowContext(ctx, query, args...).Scan(
@@ -332,6 +323,9 @@ FROM webhooks w
 		&webhook.ResponseStatus,
 		&webhook.ResponseLocation,
 		&webhook.ResponseHeaders,
+		&webhook.ResponseRules,
+		&webhook.ResponseDelayMS,
+		&webhook.ResponseJitterMS,
 		&webhook.CreatedAt,
 		&webhook.UpdatedAt,
 		&webhook.RequestCount,
@@ -366,7 +360,7 @@ func (s *Store) DeleteAllWebhooks(ctx context.Context, ownerID int64) (int64, er
 	return res.RowsAffected()
 }
 
-const webhookColumns = `id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at`
+const webhookColumns = `id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, response_rules, response_delay_ms, response_jitter_ms, created_at, updated_at`
 
 // setWebhookColumn writes one column and returns the full row. The column name
 // is a constant at every call site, never user input.
@@ -390,6 +384,9 @@ RETURNING `+webhookColumns+`
 		&webhook.ResponseStatus,
 		&webhook.ResponseLocation,
 		&webhook.ResponseHeaders,
+		&webhook.ResponseRules,
+		&webhook.ResponseDelayMS,
+		&webhook.ResponseJitterMS,
 		&webhook.CreatedAt,
 		&webhook.UpdatedAt,
 	)
@@ -408,8 +405,30 @@ func (s *Store) SetTelegramEnabled(ctx context.Context, ownerID int64, slug stri
 	return s.setWebhookColumn(ctx, ownerID, slug, "telegram_enabled", enabled)
 }
 
-func (s *Store) SetWebhookResponse(ctx context.Context, ownerID int64, slug string, body string, contentType string, statusCode int, location string, headers []ResponseHeader) (Webhook, error) {
-	encodedHeaders, err := json.Marshal(headers)
+// WebhookResponseInput is one channel's whole answer configuration: the default
+// reply, and the rules that answer a matching capture instead. It travels as one
+// value so a caller cannot save rules against a reply it did not send.
+type WebhookResponseInput struct {
+	Body        string
+	ContentType string
+	StatusCode  int
+	Location    string
+	Headers     []ResponseHeader
+	Rules       []ResponseRule
+	DelayMS     int
+	JitterMS    int
+}
+
+func (s *Store) SetWebhookResponse(ctx context.Context, ownerID int64, slug string, input WebhookResponseInput) (Webhook, error) {
+	encodedHeaders, err := json.Marshal(input.Headers)
+	if err != nil {
+		return Webhook{}, err
+	}
+	rules := input.Rules
+	if rules == nil {
+		rules = []ResponseRule{}
+	}
+	encodedRules, err := json.Marshal(rules)
 	if err != nil {
 		return Webhook{}, err
 	}
@@ -421,10 +440,13 @@ SET response_body = $3,
 	response_status_code = $5,
 	response_location = $6,
 	response_headers = $7::jsonb,
+	response_rules = $8::jsonb,
+	response_delay_ms = $9,
+	response_jitter_ms = $10,
 	updated_at = now()
 WHERE owner_id = $1 AND slug = $2
-RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, created_at, updated_at
-`, ownerID, slug, body, contentType, statusCode, location, encodedHeaders).Scan(
+RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, response_rules, response_delay_ms, response_jitter_ms, created_at, updated_at
+`, ownerID, slug, input.Body, input.ContentType, input.StatusCode, input.Location, encodedHeaders, encodedRules, input.DelayMS, input.JitterMS).Scan(
 		&webhook.ID,
 		&webhook.Slug,
 		&webhook.Name,
@@ -437,6 +459,9 @@ RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, sha
 		&webhook.ResponseStatus,
 		&webhook.ResponseLocation,
 		&webhook.ResponseHeaders,
+		&webhook.ResponseRules,
+		&webhook.ResponseDelayMS,
+		&webhook.ResponseJitterMS,
 		&webhook.CreatedAt,
 		&webhook.UpdatedAt,
 	)
@@ -648,11 +673,13 @@ LIMIT $2
 	return requests, rows.Err()
 }
 
-// webhookSearchColumns and the scan-target helpers below are the webhook
-// projection both search queries read, so the two transports cannot drift on
-// what a hit carries.
-const webhookSearchColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share_enabled, w.telegram_enabled, w.share_nonce,
-	w.response_body, w.response_content_type, w.response_status_code, w.response_location, w.response_headers,
+// webhookCountedColumns is the webhook projection every query that reads a
+// webhook uses, carrying the two counts a console row shows. It is the list the
+// scan helper below expects, so a column cannot be added to one and forgotten
+// in the other.
+const webhookCountedColumns = `w.id, w.slug, w.display_name, w.owner_id, w.share_enabled, w.telegram_enabled, w.share_nonce,
+	w.response_body, w.response_content_type, w.response_status_code, w.response_location, w.response_headers, w.response_rules,
+	w.response_delay_ms, w.response_jitter_ms,
 	w.created_at, w.updated_at,
 	` + interactionCount + ` AS request_count,
 	` + lastInteractionAt + ` AS last_request_at`
@@ -664,7 +691,8 @@ const requestColumns = `r.id, r.webhook_id, r.public_id, r.method, r.path, r.que
 func webhookScanTargets(w *Webhook, last *sql.NullTime) []any {
 	return []any{
 		&w.ID, &w.Slug, &w.Name, &w.OwnerID, &w.ShareEnabled, &w.TelegramEnabled, &w.ShareNonce,
-		&w.ResponseBody, &w.ResponseType, &w.ResponseStatus, &w.ResponseLocation, &w.ResponseHeaders,
+		&w.ResponseBody, &w.ResponseType, &w.ResponseStatus, &w.ResponseLocation, &w.ResponseHeaders, &w.ResponseRules,
+		&w.ResponseDelayMS, &w.ResponseJitterMS,
 		&w.CreatedAt, &w.UpdatedAt, &w.RequestCount, last,
 	}
 }

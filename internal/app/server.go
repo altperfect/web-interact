@@ -449,6 +449,9 @@ func (a *App) handleOwnerWebhookResponse(w http.ResponseWriter, r *http.Request,
 		StatusCode  int              `json:"statusCode"`
 		Location    string           `json:"location"`
 		Headers     []ResponseHeader `json:"headers"`
+		Rules       []ResponseRule   `json:"rules"`
+		DelayMS     int              `json:"delayMs"`
+		JitterMS    int              `json:"jitterMs"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -474,7 +477,24 @@ func (a *App) handleOwnerWebhookResponse(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	webhook, err := a.store.SetWebhookResponse(r.Context(), ownerID, slug, body.Body, contentType, statusCode, location, headers)
+	if err := validateResponseRules(body.Rules); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := validateResponseTiming(body.DelayMS, body.JitterMS); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	webhook, err := a.store.SetWebhookResponse(r.Context(), ownerID, slug, WebhookResponseInput{
+		Body:        body.Body,
+		ContentType: contentType,
+		StatusCode:  statusCode,
+		Location:    location,
+		Headers:     headers,
+		Rules:       body.Rules,
+		DelayMS:     body.DelayMS,
+		JitterMS:    body.JitterMS,
+	})
 	if err != nil {
 		writeSQLError(w, err)
 		return
@@ -794,7 +814,7 @@ func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 		writeCapturePlain(w, http.StatusInternalServerError, false)
 		return
 	}
-	response := a.captureResponseSnapshot(r, webhook)
+	response := a.captureResponseSnapshot(r, webhook, body)
 	for i := 0; i < 5; i++ {
 		request, err := a.store.CreateRequest(r.Context(), RequestInput{
 			WebhookID:          webhook.ID,
@@ -815,6 +835,7 @@ func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 			if webhook.TelegramEnabled {
 				a.notifyTelegramAsync(webhook, request, r.Host, a.requestDetailURL(r, webhook, request))
 			}
+			holdCaptureResponse(response)
 			writeCaptureResponse(w, response)
 			return
 		}
@@ -830,9 +851,25 @@ type captureResponseSnapshot struct {
 	StatusCode int
 	Headers    []ResponseHeader
 	Body       string
+	DelayMS    int
+	JitterMS   int
 }
 
-func (a *App) captureResponseSnapshot(r *http.Request, webhook Webhook) captureResponseSnapshot {
+// captureResponseSnapshot is the reply this capture gets: the first rule that
+// matches it, or the channel's default when no rule does.
+func (a *App) captureResponseSnapshot(r *http.Request, webhook Webhook, body []byte) captureResponseSnapshot {
+	subject := ruleSubject{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Body: string(body), Headers: r.Header}
+	reply, matched := captureResponseSnapshotFromRule(matchResponseRule(decodeResponseRules(webhook.ResponseRules), subject))
+	if !matched {
+		reply = a.defaultCaptureResponse(r, webhook)
+	}
+	// The wait belongs to the channel, so a rule and the default both observe it.
+	reply.DelayMS = webhook.ResponseDelayMS
+	reply.JitterMS = webhook.ResponseJitterMS
+	return reply
+}
+
+func (a *App) defaultCaptureResponse(r *http.Request, webhook Webhook) captureResponseSnapshot {
 	statusCode := normalizeResponseStatusCode(webhook.ResponseStatus)
 	contentType := normalizeResponseContentType(webhook.ResponseType)
 	headers := []ResponseHeader{{Name: "Content-Type", Value: contentType}}
@@ -840,15 +877,29 @@ func (a *App) captureResponseSnapshot(r *http.Request, webhook Webhook) captureR
 	if isRedirectStatus(statusCode) && webhook.ResponseLocation != "" && !a.locationTargetsWebhook(r, webhook.Slug, webhook.ResponseLocation) {
 		headers = append(headers, ResponseHeader{Name: "Location", Value: webhook.ResponseLocation})
 	}
-	body := webhook.ResponseBody
+	replyBody := webhook.ResponseBody
 	if r.Method == http.MethodHead {
-		body = ""
+		replyBody = ""
 	}
 	return captureResponseSnapshot{
 		StatusCode: statusCode,
 		Headers:    headers,
-		Body:       body,
+		Body:       replyBody,
 	}
+}
+
+// captureResponseSnapshotFromRule is the reply a rule answers with: its own
+// status, type and body. A rule that did not match leaves the channel's default
+// reply in place.
+func captureResponseSnapshotFromRule(rule ResponseRule, matched bool) (captureResponseSnapshot, bool) {
+	if !matched {
+		return captureResponseSnapshot{}, false
+	}
+	return captureResponseSnapshot{
+		StatusCode: normalizeResponseStatusCode(rule.Status),
+		Headers:    []ResponseHeader{{Name: "Content-Type", Value: normalizeResponseContentType(rule.Type)}},
+		Body:       rule.Body,
+	}, true
 }
 
 func writeCaptureResponse(w http.ResponseWriter, response captureResponseSnapshot) {
@@ -1113,6 +1164,9 @@ func (a *App) ownerWebhookResponse(r *http.Request, webhook Webhook) webhookDTO 
 	dto.ResponseStatusCode = &responseStatus
 	dto.ResponseLocation = &webhook.ResponseLocation
 	dto.ResponseHeaders = responseHeadersFromWebhook(webhook)
+	dto.ResponseRules = decodeResponseRules(webhook.ResponseRules)
+	dto.ResponseDelayMs = &webhook.ResponseDelayMS
+	dto.ResponseJitterMs = &webhook.ResponseJitterMS
 	return dto
 }
 
@@ -1280,6 +1334,9 @@ type webhookDTO struct {
 	ResponseStatusCode  *int             `json:"responseStatusCode,omitempty"`
 	ResponseLocation    *string          `json:"responseLocation,omitempty"`
 	ResponseHeaders     []ResponseHeader `json:"responseHeaders,omitempty"`
+	ResponseRules       []ResponseRule   `json:"responseRules,omitempty"`
+	ResponseDelayMs     *int             `json:"responseDelayMs,omitempty"`
+	ResponseJitterMs    *int             `json:"responseJitterMs,omitempty"`
 	CreatedAt           time.Time        `json:"createdAt"`
 	UpdatedAt           time.Time        `json:"updatedAt"`
 	RequestCount        int64            `json:"requestCount"`

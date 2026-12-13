@@ -28,6 +28,9 @@ type Webhook struct {
 	ResponseStatus   int
 	ResponseLocation string
 	ResponseHeaders  json.RawMessage
+	ResponseRules    json.RawMessage
+	ResponseDelayMS  int
+	ResponseJitterMS int
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	RequestCount     int64
@@ -37,6 +40,19 @@ type Webhook struct {
 type ResponseHeader struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// ResponseRule answers a matching capture instead of the channel's default
+// reply. Rules are tried in order and the first match answers, so the operator
+// reads them top to bottom the way they are written.
+type ResponseRule struct {
+	Field  string `json:"field"`
+	Name   string `json:"name"`
+	Mode   string `json:"mode"`
+	Value  string `json:"value"`
+	Status int    `json:"status"`
+	Type   string `json:"contentType"`
+	Body   string `json:"body"`
 }
 
 type TelegramSettings struct {
