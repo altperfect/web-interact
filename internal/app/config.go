@@ -27,7 +27,19 @@ type Config struct {
 }
 
 func LoadConfig() (Config, error) {
-	cfg := Config{
+	cfg := configFromEnv()
+	if err := cfg.validate(); err != nil {
+		return cfg, err
+	}
+	if err := cfg.applyDNSPair(); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+// configFromEnv reads every knob once, at the boundary where it enters.
+func configFromEnv() Config {
+	return Config{
 		Addr:            env("ADDR", ":8080"),
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		PublicBaseURL:   strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"),
@@ -40,36 +52,47 @@ func LoadConfig() (Config, error) {
 		CleanupInterval: envInt("CLEANUP_INTERVAL_MINUTES", 60),
 		DNSZone:         strings.ToLower(strings.Trim(strings.TrimSpace(os.Getenv("DNS_ZONE")), ".")),
 	}
+}
 
+// validate fills in the required secrets and rejects the values the process
+// cannot run with. The checks run in the order an operator reads them.
+func (cfg *Config) validate() error {
 	if cfg.DatabaseURL == "" {
-		return cfg, errors.New("DATABASE_URL is required")
+		return errors.New("DATABASE_URL is required")
 	}
 	secret := os.Getenv("APP_SECRET")
 	if len(secret) < 32 {
-		return cfg, errors.New("APP_SECRET must be at least 32 characters")
+		return errors.New("APP_SECRET must be at least 32 characters")
 	}
 	cfg.AppSecret = []byte(secret)
 
 	if cfg.RetentionDays < 1 {
-		return cfg, errors.New("RETENTION_DAYS must be at least 1")
+		return errors.New("RETENTION_DAYS must be at least 1")
 	}
 	if cfg.CleanupInterval < 1 {
-		return cfg, errors.New("CLEANUP_INTERVAL_MINUTES must be at least 1")
+		return errors.New("CLEANUP_INTERVAL_MINUTES must be at least 1")
 	}
 	if cfg.MaxBodyBytes < 1 || cfg.MaxBodyBytes > 50*1024*1024 {
-		return cfg, errors.New("MAX_BODY_BYTES must be between 1 byte and 50 MiB")
+		return errors.New("MAX_BODY_BYTES must be between 1 byte and 50 MiB")
 	}
-	if secret := strings.TrimSpace(os.Getenv("DNSOOB_SECRET")); secret != "" || cfg.DNSZone != "" {
-		if cfg.DNSZone == "" {
-			return cfg, errors.New("DNSOOB_SECRET requires DNS_ZONE")
-		}
-		if len(secret) < 32 {
-			return cfg, errors.New("DNSOOB_SECRET must be at least 32 characters")
-		}
-		cfg.DNSSecret = []byte(secret)
-	}
+	return nil
+}
 
-	return cfg, nil
+// applyDNSPair keeps DNS_ZONE and DNSOOB_SECRET both set or both empty, so the
+// ingest endpoint is either fully configured or absent.
+func (cfg *Config) applyDNSPair() error {
+	secret := strings.TrimSpace(os.Getenv("DNSOOB_SECRET"))
+	if secret == "" && cfg.DNSZone == "" {
+		return nil
+	}
+	if cfg.DNSZone == "" {
+		return errors.New("DNSOOB_SECRET requires DNS_ZONE")
+	}
+	if len(secret) < 32 {
+		return errors.New("DNSOOB_SECRET must be at least 32 characters")
+	}
+	cfg.DNSSecret = []byte(secret)
+	return nil
 }
 
 func env(key, fallback string) string {

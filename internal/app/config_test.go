@@ -72,3 +72,47 @@ func TestLoadConfigRejectsUnpairedDNSZone(t *testing.T) {
 		t.Fatal("LoadConfig() error = nil, want an error for a secret without a zone")
 	}
 }
+
+func TestLoadConfigRejectsOutOfRangeWindows(t *testing.T) {
+	cases := []struct{ name, key, value string }{
+		{"retention below one day", "RETENTION_DAYS", "0"},
+		{"cleanup below one minute", "CLEANUP_INTERVAL_MINUTES", "0"},
+		{"body limit of zero", "MAX_BODY_BYTES", "0"},
+		{"body limit above fifty MiB", "MAX_BODY_BYTES", "52428801"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setMinimalConfigEnv(t)
+			t.Setenv(tc.key, tc.value)
+			if _, err := LoadConfig(); err == nil {
+				t.Fatalf("LoadConfig() error = nil, want an error for %s=%s", tc.key, tc.value)
+			}
+		})
+	}
+}
+
+func TestLoadConfigRejectsAShortDNSSecret(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("DNS_ZONE", "oob.example.com")
+	t.Setenv("DNSOOB_SECRET", "short")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("LoadConfig() error = nil, want an error for a short DNSOOB_SECRET")
+	}
+}
+
+func TestLoadConfigAcceptsTheDNSPairAndNormalisesTheZone(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("DNS_ZONE", ".OOB.Example.COM.")
+	t.Setenv("DNSOOB_SECRET", strings.Repeat("d", 32))
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v, want nil", err)
+	}
+	if cfg.DNSZone != "oob.example.com" {
+		t.Errorf("DNSZone = %q, want %q", cfg.DNSZone, "oob.example.com")
+	}
+	if string(cfg.DNSSecret) != strings.Repeat("d", 32) {
+		t.Errorf("DNSSecret = %q, want the configured secret", cfg.DNSSecret)
+	}
+}
