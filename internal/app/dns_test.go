@@ -100,6 +100,43 @@ func TestDNSIngestRejectsBadSignature(t *testing.T) {
 	_ = rec
 }
 
+// The ingest path decides membership with the same host comparison the capture
+// path uses, so a name that differs only in case or a trailing dot belongs to
+// the channel too.
+func TestDNSIngestAcceptsACaseVariedName(t *testing.T) {
+	store, ctx := openDNSTestStore(t)
+	owner, err := store.EnsureOwner(ctx, "dns-ingest-case")
+	if err != nil {
+		t.Fatalf("ensure owner: %v", err)
+	}
+	webhook, err := store.CreateWebhook(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("create webhook: %v", err)
+	}
+	a := &App{cfg: Config{
+		DNSZone:      "oob.altperfect.com",
+		DNSSecret:    []byte("test-secret"),
+		MaxBodyBytes: 4096,
+	}, store: store}
+
+	body := []byte(`{"qname":"X.` + strings.ToUpper(webhook.Slug) + `.OOB.AltPerfect.com.","qtype":"A","remote_ip":"203.0.113.20","channel":"` + webhook.Slug + `","public_id":"evt-case","at":"2026-12-12T17:30:00Z"}`)
+	req := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(string(body)))
+	req.Header.Set("X-DNSOOB-Signature", signBody(a.cfg.DNSSecret, body))
+	rec := httptest.NewRecorder()
+
+	a.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("case-varied name status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rows, err := store.ListDNSQueries(ctx, webhook.ID, 10)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("case-varied name not stored: %d rows", len(rows))
+	}
+}
+
 func TestInteractionTargetsAndKinds(t *testing.T) {
 	httpIn := Interaction{Protocol: "http", Method: "POST", Path: "/x", RemoteIP: "1.2.3.4", PublicID: "p"}
 	if got := httpIn.Target(); got != "/x" {
