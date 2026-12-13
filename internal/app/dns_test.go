@@ -227,6 +227,39 @@ func TestDNSIngestStoresAgainstChannel(t *testing.T) {
 	}
 }
 
+func TestDNSIngestIsNotFoundWithoutDNSConfiguration(t *testing.T) {
+	a := &App{cfg: Config{}}
+	req := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	a.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 when the DNS zone and secret are unset", rec.Code)
+	}
+}
+
+func TestDNSIngestRejectsAMethodOtherThanPost(t *testing.T) {
+	a := &App{cfg: Config{DNSZone: "oob.altperfect.com", DNSSecret: []byte("k")}}
+	req := httptest.NewRequest(http.MethodGet, "/internal/dns-events", nil)
+	rec := httptest.NewRecorder()
+	a.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405 for a GET", rec.Code)
+	}
+}
+
+func TestDNSIngestRejectsAMalformedEvent(t *testing.T) {
+	store, _ := openDNSTestStore(t)
+	a := &App{cfg: Config{DNSZone: "oob.altperfect.com", DNSSecret: []byte("k"), MaxBodyBytes: 4096}, store: store}
+	body := []byte(`{"qname":"x"}`) // no channel
+	req := httptest.NewRequest(http.MethodPost, "/internal/dns-events", strings.NewReader(string(body)))
+	req.Header.Set("X-DNSOOB-Signature", signBody(a.cfg.DNSSecret, body))
+	rec := httptest.NewRecorder()
+	a.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for a signed event without a channel", rec.Code)
+	}
+}
+
 func TestDNSIngestRejectsOversizeBody(t *testing.T) {
 	store, _ := openDNSTestStore(t)
 	a := &App{cfg: Config{DNSZone: "oob.altperfect.com", DNSSecret: []byte("k"), MaxBodyBytes: 64}, store: store}

@@ -145,27 +145,9 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit := a.cfg.MaxBodyBytes
-	if limit <= 0 || limit > 64<<10 {
-		limit = 64 << 10
-	}
-	body, truncated, err := readLimitedBody(r.Body, limit)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	if truncated {
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-		return
-	}
-	if !a.dnsSignatureValid(r, body) {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-
-	ev, err := parseDNSEvent(body)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
+	ev, status := a.readDNSIngestEvent(r)
+	if status != 0 {
+		w.WriteHeader(status)
 		return
 	}
 	// The channel owns its whole subtree, including the bare host itself: a
@@ -175,27 +157,58 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	webhook, err := a.store.GetWebhookBySlug(r.Context(), ev.Channel)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			w.WriteHeader(http.StatusAccepted) // unknown channel: accept, do not store
-			return
-		}
-		log.Printf("dns ingest: webhook %s: %v", ev.Channel, err)
-		w.WriteHeader(http.StatusAccepted)
+	webhook, status := a.dnsIngestChannel(r, ev)
+	if status != 0 {
+		w.WriteHeader(status)
 		return
 	}
+	w.WriteHeader(a.storeDNSIngest(r, webhook, ev))
+}
 
+// readDNSIngestEvent reads and checks the signed event. The status is 0 when
+// the event may be stored, and the status to answer with otherwise.
+func (a *App) readDNSIngestEvent(r *http.Request) (dnsEvent, int) {
+	limit := a.cfg.MaxBodyBytes
+	if limit <= 0 || limit > 64<<10 {
+		limit = 64 << 10
+	}
+	body, truncated, err := readLimitedBody(r.Body, limit)
+	if err != nil {
+		return dnsEvent{}, http.StatusBadRequest
+	}
+	if truncated {
+		return dnsEvent{}, http.StatusRequestEntityTooLarge
+	}
+	if !a.dnsSignatureValid(r, body) {
+		return dnsEvent{}, http.StatusUnauthorized
+	}
+	ev, err := parseDNSEvent(body)
+	if err != nil {
+		return dnsEvent{}, http.StatusBadRequest
+	}
+	return ev, 0
+}
+
+// dnsIngestChannel resolves the channel to a stored webhook. An unknown channel
+// is accepted without storing, as is a lookup that fails: the resolver must not
+// be left waiting on the console's database.
+func (a *App) dnsIngestChannel(r *http.Request, ev dnsEvent) (Webhook, int) {
+	webhook, err := a.store.GetWebhookBySlug(r.Context(), ev.Channel)
+	if err == nil {
+		return webhook, 0
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		log.Printf("dns ingest: webhook %s: %v", ev.Channel, err)
+	}
+	return Webhook{}, http.StatusAccepted
+}
+
+// storeDNSIngest records the interaction and returns the status to answer with.
+// A store failure is accepted rather than retried.
+func (a *App) storeDNSIngest(r *http.Request, webhook Webhook, ev dnsEvent) int {
 	publicID, err := randomBase62(32)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	at := time.Now().UTC()
-	if ev.At != "" {
-		if parsed, perr := time.Parse(time.RFC3339Nano, ev.At); perr == nil {
-			at = parsed.UTC()
-		}
+		return http.StatusInternalServerError
 	}
 	row, err := a.store.CreateDNSQuery(r.Context(), DNSQueryInput{
 		WebhookID: webhook.ID,
@@ -207,18 +220,29 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 		RemoteIP:  ev.RemoteIP,
 		Answer:    ev.Answer,
 		TTL:       ev.TTL,
-		At:        at,
+		At:        dnsIngestTime(ev),
 	})
 	if err != nil {
 		log.Printf("dns ingest: store %s: %v", ev.Channel, err)
-		w.WriteHeader(http.StatusAccepted)
-		return
+		return http.StatusAccepted
 	}
-
 	if webhook.TelegramEnabled && row.Inserted {
 		a.notifyTelegramDNSAsync(webhook, row.Query, a.dnsDetailURL(r, webhook, row.Query))
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return http.StatusNoContent
+}
+
+// dnsIngestTime prefers the clock the resolver put on the event, and falls back
+// to now for an event that carries no readable time.
+func dnsIngestTime(ev dnsEvent) time.Time {
+	if ev.At == "" {
+		return time.Now().UTC()
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, ev.At)
+	if err != nil {
+		return time.Now().UTC()
+	}
+	return parsed.UTC()
 }
 
 // captureSlugFor resolves the webhook slug either from the request Host
