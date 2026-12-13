@@ -162,6 +162,7 @@
       </div>
 
       <div
+        ref="scrollEl"
         class="request-scroll"
         :class="{ 'request-scroll-empty': selectedWebhook && requests.length === 0 && !showRequestListSkeleton }"
         @scroll.passive="$emit('hide-note-tooltip')"
@@ -182,12 +183,8 @@
             v-for="request in requests"
             :key="request.id"
             class="request-item"
-            :class="{
-              active: selectedRequest?.id === request.id,
-              'is-chain': chains[request.id],
-              'is-chain-newest': chains[request.id]?.newest,
-              'is-chain-oldest': chains[request.id]?.oldest
-            }"
+            :data-row-id="request.id"
+            :class="{ active: selectedRequest?.id === request.id }"
             role="button"
             tabindex="0"
             @click.stop="$emit('select-request', request)"
@@ -237,6 +234,8 @@
           </div>
         </template>
       </div>
+
+      <ChainThreads v-if="!showRequestListSkeleton" :threads="threads" :scroller="scrollEl" />
     </section>
   </aside>
 </template>
@@ -260,6 +259,8 @@ import {
   Volume2,
   VolumeX
 } from '@lucide/vue'
+import { ref } from 'vue'
+import ChainThreads from './ChainThreads.vue'
 import { displayWebhookName, formatRequestPath, formatTime, selectorWebhookMeta } from '../../utils/formatters'
 
 const KIND_OPTIONS = [
@@ -287,8 +288,11 @@ defineProps({
   copiedTarget: { type: String, default: '' },
   deletingRequestId: { type: String, default: '' },
   highlightedWebhookSlugs: { type: Array, default: () => [] },
-  chains: { type: Object, default: () => ({}) }
+  // One entry per chain: the row ids it holds, oldest first.
+  threads: { type: Array, default: () => [] }
 })
+
+const scrollEl = ref(null)
 
 defineEmits([
   'create-webhook',

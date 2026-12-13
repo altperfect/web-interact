@@ -592,29 +592,39 @@ h2 {
    event. The fade is anchored to the row's outer edge, not to its middle: with
    the middle as the anchor, a chain ending above another chain's start stopped
    halfway through its row and the thread read as torn. */
-.request-item.is-chain {
-  position: relative;
+/* The thread is drawn once per chain, over the rows, by ChainThreads: one line
+   from the first row of the chain to the last, measured from the rows
+   themselves. Rows used to paint a piece each, which only joined up while every
+   row stayed the same height and the gap stayed the same width.
+   Both ends fade, because a chain has a first and a last event rather than a
+   boundary. The foot of the list fades too, so a line that continues below the
+   visible edge dissolves into it instead of being cut; the fade lifts once the
+   last row is in view. */
+.chain-threads {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 34px), transparent 100%);
 }
 
-.request-item.is-chain::before {
-  content: '';
+.chain-threads.is-at-end {
+  mask-image: none;
+}
+
+.chain-thread {
   position: absolute;
   left: 4px;
-  top: calc(var(--rail-row-gap) * -1);
-  bottom: calc(var(--rail-row-gap) * -1);
   width: 2px;
+  border-radius: 1px;
   background: var(--chain-thread);
-  pointer-events: none;
-}
-
-.request-item.is-chain-newest::before {
-  top: 0;
-  background: linear-gradient(180deg, transparent 0%, var(--chain-thread) var(--rail-thread-fade));
-}
-
-.request-item.is-chain-oldest::before {
-  bottom: 0;
-  background: linear-gradient(0deg, transparent 0%, var(--chain-thread) var(--rail-thread-fade));
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--rail-thread-fade),
+    #000 calc(100% - var(--rail-thread-fade)),
+    transparent 100%
+  );
 }
 
 .rail-head-tools {
@@ -2567,9 +2577,14 @@ button:disabled {
 /* DNS detail: the note keeps the request-note rhythm; everything else uses
    the header-row idiom the HTTP detail already established. */
 .dns-note {
-  margin: 0;
-  white-space: pre-wrap;
   line-height: 1.55;
+}
+
+/* A note the operator wrote keeps the line breaks they typed. Prose notes use
+   .dns-note alone: pre-wrap there would print the indentation of the template
+   as a leading space on the first line and none on the next. */
+.dns-note-written {
+  white-space: pre-wrap;
 }
 
 /* The chain reads as one more section of the detail pane, not a card: a label,

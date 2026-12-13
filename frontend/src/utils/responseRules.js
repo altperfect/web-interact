@@ -27,6 +27,14 @@ export const DELAY_UNITS = [
 
 const DEFAULT_TYPE = 'text/plain; charset=utf-8'
 
+// A rule that answers 3xx is a redirect, and a redirect without an address is
+// not an answer: the rule carries a Location, the same way the default reply
+// does.
+export function isRedirectStatus(status) {
+  const code = Number(status)
+  return code >= 300 && code <= 399
+}
+
 function fieldLabel(rule) {
   if (rule.field === 'header') return rule.name?.trim() || 'Header'
   return RULE_FIELDS.find((field) => field.value === rule.field)?.label || 'Match'
@@ -81,7 +89,7 @@ export function joinDuration(value, unit) {
 }
 
 export function newResponseRule() {
-  return { field: 'path', name: '', mode: 'contains', value: '', status: 200, type: DEFAULT_TYPE, body: '' }
+  return { field: 'path', name: '', mode: 'contains', value: '', status: 200, type: DEFAULT_TYPE, body: '', location: '' }
 }
 
 // A rule as the API hands it over.
@@ -93,7 +101,8 @@ export function responseRuleFromApi(rule) {
     value: rule.value || '',
     status: Number(rule.status) || 200,
     type: rule.contentType || DEFAULT_TYPE,
-    body: rule.body || ''
+    body: rule.body || '',
+    location: rule.location || ''
   }
 }
 
@@ -106,7 +115,8 @@ export function responseRuleToApi(rule) {
     value: rule.value,
     status: Number(rule.status) || 200,
     contentType: rule.type,
-    body: rule.body
+    body: rule.body,
+    location: isRedirectStatus(rule.status) ? String(rule.location ?? '').trim() : ''
   }
 }
 

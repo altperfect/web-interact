@@ -130,43 +130,93 @@ func holdCaptureResponse(response captureResponseSnapshot) {
 	}
 }
 
+// What a rule must satisfy to be answerable, field by field and mode by mode.
+// A table rather than a switch keeps the requirements next to the word they
+// describe, which is where a reader looks for them.
+func noRuleRequirement(ResponseRule) error { return nil }
+
+var ruleFieldRequirements = map[string]func(ResponseRule) error{
+	ruleFieldMethod: noRuleRequirement,
+	ruleFieldPath:   noRuleRequirement,
+	ruleFieldQuery:  noRuleRequirement,
+	ruleFieldBody:   noRuleRequirement,
+	ruleFieldHeader: func(rule ResponseRule) error {
+		if rule.Name == "" {
+			return errRuleName
+		}
+		return nil
+	},
+}
+
+var ruleModeRequirements = map[string]func(ResponseRule) error{
+	ruleModeContains: noRuleRequirement,
+	ruleModeEquals:   noRuleRequirement,
+	ruleModeRegex: func(rule ResponseRule) error {
+		if _, err := regexp.Compile(rule.Value); err != nil {
+			return errRuleRegex
+		}
+		return nil
+	},
+}
+
+// validateRuleMatch refuses a rule whose match side could never be read.
+func validateRuleMatch(rule ResponseRule) error {
+	fieldCheck, known := ruleFieldRequirements[rule.Field]
+	if !known {
+		return errRuleField
+	}
+	modeCheck, known := ruleModeRequirements[rule.Mode]
+	if !known {
+		return errRuleMode
+	}
+	if rule.Value == "" {
+		return errRuleValue
+	}
+	if err := fieldCheck(rule); err != nil {
+		return err
+	}
+	return modeCheck(rule)
+}
+
+// normalizeRuleAnswer holds a rule's reply to the same contract as the default
+// reply: a status in range, a header-safe content type, and a Location that
+// only a 3xx keeps.
+func (a *App) normalizeRuleAnswer(r *http.Request, slug string, rule ResponseRule) (ResponseRule, error) {
+	status := normalizeResponseStatusCode(rule.Status)
+	if !validResponseStatusCode(status) {
+		return rule, errRuleStatus
+	}
+	if !validHeaderValue(normalizeResponseContentType(rule.Type)) {
+		return rule, errRuleHeaderSet
+	}
+	location, err := a.normalizeResponseLocation(r, slug, status, rule.Location)
+	if err != nil {
+		return rule, err
+	}
+	rule.Status = status
+	rule.Location = location
+	return rule, nil
+}
+
 // validateResponseRules refuses a rule set that could not be answered as
-// written, so a saved rule always means what it says.
-func validateResponseRules(rules []ResponseRule) error {
+// written, so a saved rule always means what it says. It returns the rules the
+// way they will be stored.
+func (a *App) validateResponseRules(r *http.Request, slug string, rules []ResponseRule) ([]ResponseRule, error) {
 	if len(rules) > maxResponseRules {
-		return errRuleTooMany
+		return nil, errRuleTooMany
 	}
-	for _, rule := range rules {
-		switch rule.Field {
-		case ruleFieldHeader:
-			if rule.Name == "" {
-				return errRuleName
-			}
-		case ruleFieldMethod, ruleFieldPath, ruleFieldQuery, ruleFieldBody:
-		default:
-			return errRuleField
+	out := make([]ResponseRule, len(rules))
+	for i, rule := range rules {
+		if err := validateRuleMatch(rule); err != nil {
+			return nil, err
 		}
-		switch rule.Mode {
-		case ruleModeContains, ruleModeEquals:
-		case ruleModeRegex:
-			if _, err := regexp.Compile(rule.Value); err != nil {
-				return errRuleRegex
-			}
-		default:
-			return errRuleMode
+		normalized, err := a.normalizeRuleAnswer(r, slug, rule)
+		if err != nil {
+			return nil, err
 		}
-		if rule.Value == "" {
-			return errRuleValue
-		}
-		status := normalizeResponseStatusCode(rule.Status)
-		if !validResponseStatusCode(status) {
-			return errRuleStatus
-		}
-		if !validHeaderValue(normalizeResponseContentType(rule.Type)) {
-			return errRuleHeaderSet
-		}
+		out[i] = normalized
 	}
-	return nil
+	return out, nil
 }
 
 // validateResponseTiming refuses a wait a caller could not be expected to sit

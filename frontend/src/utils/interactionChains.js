@@ -74,28 +74,10 @@ export function chainFor(interactions, id, options = {}) {
   return chain || []
 }
 
-// Where each chained row sits in its chain, keyed by id. The ends are named by
-// time rather than by screen position: the rail stacks newest first, so the row
-// that draws the top of the thread is the chain's newest event, not its first.
-export function chainIndex(interactions, options = {}) {
-  const marks = new Map()
-  for (const chain of buildChains(interactions, options)) {
-    chain.forEach((item, position) => {
-      marks.set(item.id, {
-        size: chain.length,
-        oldest: position === 0,
-        newest: position === chain.length - 1
-      })
-    })
-  }
-  return marks
-}
-
-// The address of the client that caused the chain. A chain may open with a
-// lookup, and a lookup arrives from the caller's resolver, so the first event is
-// not always the caller: take the first call, and fall back when there is none.
-export function callerAddress(chain) {
-  const events = chain || []
-  const call = events.find((item) => item.protocol !== 'dns')
-  return (call || events[0] || {}).remoteIp || ''
+// The chains the rail draws a thread for, as the ids of the rows each one
+// holds. The rail draws one line per chain from the rows' own geometry, so a
+// chain never has to be reassembled from per-row pieces: the pieces were what
+// made a line look cut wherever a row's height or the gap between rows changed.
+export function chainRuns(interactions, options = {}) {
+  return buildChains(interactions, options).map((chain) => chain.map((item) => item.id))
 }

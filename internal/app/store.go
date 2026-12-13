@@ -241,24 +241,7 @@ const (
 )
 
 func (s *Store) ListWebhooks(ctx context.Context, ownerID int64) ([]Webhook, error) {
-	rows, err := s.db.QueryContext(ctx, `
-SELECT
-	w.id,
-	w.slug,
-	w.display_name,
-	w.owner_id,
-	w.share_enabled,
-	w.telegram_enabled,
-	w.share_nonce,
-	w.response_body,
-	w.response_content_type,
-	w.response_status_code,
-	w.response_location,
-	w.response_headers,
-	w.created_at,
-	w.updated_at,
-	`+interactionCount+` AS request_count,
-	`+lastInteractionAt+` AS last_request_at
+	rows, err := s.db.QueryContext(ctx, `SELECT `+webhookCountedColumns+`
 FROM webhooks w
 WHERE w.owner_id = $1
 ORDER BY w.created_at DESC
@@ -268,28 +251,17 @@ ORDER BY w.created_at DESC
 	}
 	defer rows.Close()
 
+	return scanWebhooks(rows)
+}
+
+// scanWebhooks reads every row the webhook projection returns, so a new read
+// path needs no scan of its own.
+func scanWebhooks(rows *sql.Rows) ([]Webhook, error) {
 	var webhooks []Webhook
 	for rows.Next() {
 		var webhook Webhook
 		var last sql.NullTime
-		if err := rows.Scan(
-			&webhook.ID,
-			&webhook.Slug,
-			&webhook.Name,
-			&webhook.OwnerID,
-			&webhook.ShareEnabled,
-			&webhook.TelegramEnabled,
-			&webhook.ShareNonce,
-			&webhook.ResponseBody,
-			&webhook.ResponseType,
-			&webhook.ResponseStatus,
-			&webhook.ResponseLocation,
-			&webhook.ResponseHeaders,
-			&webhook.CreatedAt,
-			&webhook.UpdatedAt,
-			&webhook.RequestCount,
-			&last,
-		); err != nil {
+		if err := rows.Scan(webhookScanTargets(&webhook, &last)...); err != nil {
 			return nil, err
 		}
 		if last.Valid {
@@ -314,27 +286,7 @@ FROM webhooks w
 ` + where
 	var webhook Webhook
 	var last sql.NullTime
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(
-		&webhook.ID,
-		&webhook.Slug,
-		&webhook.Name,
-		&webhook.OwnerID,
-		&webhook.ShareEnabled,
-		&webhook.TelegramEnabled,
-		&webhook.ShareNonce,
-		&webhook.ResponseBody,
-		&webhook.ResponseType,
-		&webhook.ResponseStatus,
-		&webhook.ResponseLocation,
-		&webhook.ResponseHeaders,
-		&webhook.ResponseRules,
-		&webhook.ResponseDelayMS,
-		&webhook.ResponseJitterMS,
-		&webhook.CreatedAt,
-		&webhook.UpdatedAt,
-		&webhook.RequestCount,
-		&last,
-	)
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(webhookScanTargets(&webhook, &last)...)
 	if last.Valid {
 		webhook.LastRequestAt = &last.Time
 	}
@@ -364,36 +316,20 @@ func (s *Store) DeleteAllWebhooks(ctx context.Context, ownerID int64) (int64, er
 	return res.RowsAffected()
 }
 
-const webhookColumns = `id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, response_rules, response_delay_ms, response_jitter_ms, created_at, updated_at`
-
 // setWebhookColumn writes one column and returns the full row. The column name
 // is a constant at every call site, never user input.
 func (s *Store) setWebhookColumn(ctx context.Context, ownerID int64, slug string, column string, value any) (Webhook, error) {
 	var webhook Webhook
+	var last sql.NullTime
 	err := s.db.QueryRowContext(ctx, `
-UPDATE webhooks
+UPDATE webhooks w
 SET `+column+` = $3, updated_at = now()
-WHERE owner_id = $1 AND slug = $2
-RETURNING `+webhookColumns+`
-`, ownerID, slug, value).Scan(
-		&webhook.ID,
-		&webhook.Slug,
-		&webhook.Name,
-		&webhook.OwnerID,
-		&webhook.ShareEnabled,
-		&webhook.TelegramEnabled,
-		&webhook.ShareNonce,
-		&webhook.ResponseBody,
-		&webhook.ResponseType,
-		&webhook.ResponseStatus,
-		&webhook.ResponseLocation,
-		&webhook.ResponseHeaders,
-		&webhook.ResponseRules,
-		&webhook.ResponseDelayMS,
-		&webhook.ResponseJitterMS,
-		&webhook.CreatedAt,
-		&webhook.UpdatedAt,
-	)
+WHERE w.owner_id = $1 AND w.slug = $2
+RETURNING `+webhookCountedColumns+`
+`, ownerID, slug, value).Scan(webhookScanTargets(&webhook, &last)...)
+	if last.Valid {
+		webhook.LastRequestAt = &last.Time
+	}
 	return webhook, err
 }
 
@@ -437,8 +373,9 @@ func (s *Store) SetWebhookResponse(ctx context.Context, ownerID int64, slug stri
 		return Webhook{}, err
 	}
 	var webhook Webhook
+	var last sql.NullTime
 	err = s.db.QueryRowContext(ctx, `
-UPDATE webhooks
+UPDATE webhooks w
 SET response_body = $3,
 	response_content_type = $4,
 	response_status_code = $5,
@@ -448,27 +385,12 @@ SET response_body = $3,
 	response_delay_ms = $9,
 	response_jitter_ms = $10,
 	updated_at = now()
-WHERE owner_id = $1 AND slug = $2
-RETURNING id, slug, display_name, owner_id, share_enabled, telegram_enabled, share_nonce, response_body, response_content_type, response_status_code, response_location, response_headers, response_rules, response_delay_ms, response_jitter_ms, created_at, updated_at
-`, ownerID, slug, input.Body, input.ContentType, input.StatusCode, input.Location, encodedHeaders, encodedRules, input.DelayMS, input.JitterMS).Scan(
-		&webhook.ID,
-		&webhook.Slug,
-		&webhook.Name,
-		&webhook.OwnerID,
-		&webhook.ShareEnabled,
-		&webhook.TelegramEnabled,
-		&webhook.ShareNonce,
-		&webhook.ResponseBody,
-		&webhook.ResponseType,
-		&webhook.ResponseStatus,
-		&webhook.ResponseLocation,
-		&webhook.ResponseHeaders,
-		&webhook.ResponseRules,
-		&webhook.ResponseDelayMS,
-		&webhook.ResponseJitterMS,
-		&webhook.CreatedAt,
-		&webhook.UpdatedAt,
-	)
+WHERE w.owner_id = $1 AND w.slug = $2
+RETURNING `+webhookCountedColumns+`
+`, ownerID, slug, input.Body, input.ContentType, input.StatusCode, input.Location, encodedHeaders, encodedRules, input.DelayMS, input.JitterMS).Scan(webhookScanTargets(&webhook, &last)...)
+	if last.Valid {
+		webhook.LastRequestAt = &last.Time
+	}
 	return webhook, err
 }
 

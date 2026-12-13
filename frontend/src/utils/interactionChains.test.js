@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChains, chainFor, chainIndex, callerAddress, CHAIN_WINDOW_MS } from './interactionChains.js'
+import { buildChains, chainFor, chainRuns, CHAIN_WINDOW_MS } from './interactionChains.js'
 
 // One address, two lookups and the request that carries what they named: the
 // three events are one interaction, so they read as one chain.
@@ -87,16 +87,16 @@ test('chainFor returns the chain holding the named event, and nothing for a stra
   assert.deepEqual(chainFor(items, ''), [])
 })
 
-test('chainIndex marks the ends of each chain so the rail can draw one thread', () => {
-  const marks = chainIndex(feed())
-  assert.equal(marks.get('dns-1').oldest, true)
-  assert.equal(marks.get('dns-1').newest, false)
-  assert.equal(marks.get('dns-2').oldest, false)
-  assert.equal(marks.get('dns-2').newest, false)
-  assert.equal(marks.get('http-1').oldest, false)
-  assert.equal(marks.get('http-1').newest, true)
-  assert.equal(marks.get('dns-1').size, 3)
-  assert.equal(marks.has('stranger'), false)
+// The rail draws one line per run of rows, so what it needs is the runs
+// themselves, in order, and nothing about single rows.
+test('chainRuns gives the rail one run of row ids per chain', () => {
+  const runs = chainRuns(feed())
+  assert.deepEqual(runs, [['dns-1', 'dns-2', 'http-1']])
+})
+
+test('a row on its own is not a run, so it draws no line', () => {
+  assert.deepEqual(chainRuns([{ id: 'solo', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(1) }]), [])
+  assert.deepEqual(chainRuns([]), [])
 })
 
 test('the default window is two minutes', () => {
@@ -146,18 +146,3 @@ test('two visits keep their own chains', () => {
   assert.deepEqual(chains[1].map((item) => item.id), ['dns-b', 'http-2'])
 })
 
-test('the caller is the address that made the calls, not the resolver that looked the name up', () => {
-  const chains = buildChains([
-    { id: 'dns-a', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
-    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(11) }
-  ])
-  assert.equal(callerAddress(chains[0]), '203.0.113.7')
-})
-
-test('a chain of lookups only reports the address it has', () => {
-  assert.equal(callerAddress([
-    { id: 'dns-a', protocol: 'dns', remoteIp: '1.1.1.1' },
-    { id: 'dns-b', protocol: 'dns', remoteIp: '1.1.1.1' }
-  ]), '1.1.1.1')
-  assert.equal(callerAddress([]), '')
-})

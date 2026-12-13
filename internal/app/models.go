@@ -53,6 +53,9 @@ type ResponseRule struct {
 	Status int    `json:"status"`
 	Type   string `json:"contentType"`
 	Body   string `json:"body"`
+	// Location is the address a 3xx rule redirects to. It is what the default
+	// reply's Location field is, per rule.
+	Location string `json:"location"`
 }
 
 type TelegramSettings struct {

@@ -132,6 +132,21 @@
                 <input v-model.trim="rule.type" type="text" autocomplete="off" placeholder="text/plain; charset=utf-8" />
               </label>
 
+              <label
+                v-if="isRedirectStatus(rule.status)"
+                class="field"
+                title="Where this rule sends the client. Required: a 3xx without a location is not an answer."
+              >
+                <span>Location</span>
+                <input
+                  v-model.trim="rule.location"
+                  type="text"
+                  required
+                  autocomplete="off"
+                  placeholder="https://example.com/next"
+                />
+              </label>
+
               <label class="field" title="Body returned to the client when this rule answers.">
                 <span>Answer body</span>
                 <textarea v-model="rule.body" rows="7" spellcheck="false"></textarea>
@@ -345,6 +360,7 @@ import {
   RULE_MODES,
   RULE_STATUS_MAX,
   RULE_STATUS_MIN,
+  isRedirectStatus,
   ruleMeta,
   ruleSummary
 } from '../../utils/responseRules'

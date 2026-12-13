@@ -443,6 +443,25 @@ func (a *App) handleOwnerWebhookResponse(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	input, err := a.responseInputFromRequest(r, slug)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	webhook, err := a.store.SetWebhookResponse(r.Context(), ownerID, slug, input)
+	if err != nil {
+		writeSQLError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"webhook": a.ownerWebhookResponse(r, webhook),
+	})
+}
+
+// responseInputFromRequest reads a response-settings body and refuses one that
+// could not be answered as written. Everything a save decides is decided here,
+// so the handler only has to read, refuse and store.
+func (a *App) responseInputFromRequest(r *http.Request, slug string) (WebhookResponseInput, error) {
 	var body struct {
 		Body        string           `json:"body"`
 		ContentType string           `json:"contentType"`
@@ -454,54 +473,41 @@ func (a *App) handleOwnerWebhookResponse(w http.ResponseWriter, r *http.Request,
 		JitterMS    int              `json:"jitterMs"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return
+		return WebhookResponseInput{}, errors.New("invalid JSON body")
 	}
 	statusCode := normalizeResponseStatusCode(body.StatusCode)
 	if !validResponseStatusCode(statusCode) {
-		writeError(w, http.StatusBadRequest, "status code must be between 100 and 599")
-		return
+		return WebhookResponseInput{}, errors.New("status code must be between 100 and 599")
 	}
 	contentType := normalizeResponseContentType(body.ContentType)
 	if !validHeaderValue(contentType) {
-		writeError(w, http.StatusBadRequest, "content type is invalid")
-		return
+		return WebhookResponseInput{}, errors.New("content type is invalid")
 	}
 	location, err := a.normalizeResponseLocation(r, slug, statusCode, body.Location)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return WebhookResponseInput{}, err
 	}
 	headers, err := normalizeExtraResponseHeaders(body.Headers)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return WebhookResponseInput{}, err
 	}
-	if err := validateResponseRules(body.Rules); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+	rules, err := a.validateResponseRules(r, slug, body.Rules)
+	if err != nil {
+		return WebhookResponseInput{}, err
 	}
 	if err := validateResponseTiming(body.DelayMS, body.JitterMS); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return WebhookResponseInput{}, err
 	}
-	webhook, err := a.store.SetWebhookResponse(r.Context(), ownerID, slug, WebhookResponseInput{
+	return WebhookResponseInput{
 		Body:        body.Body,
 		ContentType: contentType,
 		StatusCode:  statusCode,
 		Location:    location,
 		Headers:     headers,
-		Rules:       body.Rules,
+		Rules:       rules,
 		DelayMS:     body.DelayMS,
 		JitterMS:    body.JitterMS,
-	})
-	if err != nil {
-		writeSQLError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"webhook": a.ownerWebhookResponse(r, webhook),
-	})
+	}, nil
 }
 
 func (a *App) handleOwnerWebhookTelegram(w http.ResponseWriter, r *http.Request, ownerID int64, slug string) {
@@ -890,15 +896,20 @@ func (a *App) defaultCaptureResponse(r *http.Request, webhook Webhook) captureRe
 }
 
 // captureResponseSnapshotFromRule is the reply a rule answers with: its own
-// status, type and body. A rule that did not match leaves the channel's default
-// reply in place.
+// status, type and body, plus the Location a 3xx rule redirects to. A rule that
+// did not match leaves the channel's default reply in place.
 func captureResponseSnapshotFromRule(rule ResponseRule, matched bool) (captureResponseSnapshot, bool) {
 	if !matched {
 		return captureResponseSnapshot{}, false
 	}
+	statusCode := normalizeResponseStatusCode(rule.Status)
+	headers := []ResponseHeader{{Name: "Content-Type", Value: normalizeResponseContentType(rule.Type)}}
+	if isRedirectStatus(statusCode) && rule.Location != "" {
+		headers = append(headers, ResponseHeader{Name: "Location", Value: rule.Location})
+	}
 	return captureResponseSnapshot{
-		StatusCode: normalizeResponseStatusCode(rule.Status),
-		Headers:    []ResponseHeader{{Name: "Content-Type", Value: normalizeResponseContentType(rule.Type)}},
+		StatusCode: statusCode,
+		Headers:    headers,
 		Body:       rule.Body,
 	}, true
 }

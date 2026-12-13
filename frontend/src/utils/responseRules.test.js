@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import {
   durationIn,
   isBlankRule,
+  isRedirectStatus,
+  newResponseRule,
   joinDuration,
   responseRuleFromApi,
   responseRuleToApi,
@@ -89,7 +91,8 @@ test('a rule survives the round trip to the API and back', () => {
     value: '(?i)sqlmap',
     status: 403,
     contentType: 'text/plain; charset=utf-8',
-    body: 'scanner'
+    body: 'scanner',
+    location: ''
   })
   assert.deepEqual(responseRuleFromApi(sent), {
     field: 'header',
@@ -98,7 +101,8 @@ test('a rule survives the round trip to the API and back', () => {
     value: '(?i)sqlmap',
     status: 403,
     type: 'text/plain; charset=utf-8',
-    body: 'scanner'
+    body: 'scanner',
+    location: ''
   })
 })
 
@@ -112,6 +116,37 @@ test('a rule from the API with fields this build does not know is still usable',
   assert.equal(rule.mode, 'contains')
   assert.equal(rule.status, 200)
   assert.equal(rule.type, 'text/plain; charset=utf-8')
+})
+
+// A 3xx rule is a redirect, and a redirect is its destination: the location is
+// carried to the API and read back, or the rule would be saved pointing nowhere.
+test('a redirect rule keeps the location it was given', () => {
+  const saved = responseRuleToApi({
+    field: 'path', name: '', mode: 'equals', value: '/go',
+    status: 302, type: 'text/plain', body: '', location: '  https://example.com/next  '
+  })
+  assert.equal(saved.location, 'https://example.com/next')
+  assert.equal(responseRuleFromApi(saved).location, 'https://example.com/next')
+})
+
+test('a rule that is not a redirect drops the location it was left with', () => {
+  const saved = responseRuleToApi({
+    field: 'path', name: '', mode: 'equals', value: '/go',
+    status: 200, type: 'text/plain', body: '', location: 'https://example.com/next'
+  })
+  assert.equal(saved.location, '')
+})
+
+test('3xx is the range that redirects', () => {
+  assert.equal(isRedirectStatus(302), true)
+  assert.equal(isRedirectStatus(399), true)
+  assert.equal(isRedirectStatus(200), false)
+  assert.equal(isRedirectStatus(404), false)
+  assert.equal(isRedirectStatus(''), false)
+})
+
+test('a new rule starts without a location', () => {
+  assert.equal(newResponseRule().location, '')
 })
 
 test('a rule with no match value is a row left blank', () => {

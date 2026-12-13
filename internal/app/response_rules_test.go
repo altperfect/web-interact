@@ -3,9 +3,21 @@ package app
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+// validateRules runs a rule set through the save path with the request context
+// the handler would have, so a rule's location is held to the same contract as
+// the default reply's.
+func validateRules(rules []ResponseRule) ([]ResponseRule, error) {
+	app := &App{}
+	// The slug has to be a real one: captureSlug ignores paths that could not
+	// belong to a webhook, which would make the self-redirect check vacuous.
+	return app.validateResponseRules(httptest.NewRequest(http.MethodPost, "/at/chan-long", nil), "chan-long", rules)
+}
 
 func TestARuleAnswersTheCaptureItMatches(t *testing.T) {
 	subject := ruleSubject{Method: "POST", Path: "/checkout/42", Query: "amount=4200&currency=eur", Body: `{"status":"paid"}`}
@@ -110,23 +122,94 @@ func TestARuleSetIsRefusedWhenItCouldNotBeAnswered(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateResponseRules([]ResponseRule{tc.rule}); err == nil {
+			if _, err := validateRules([]ResponseRule{tc.rule}); err == nil {
 				t.Fatal("a rule that cannot be answered as written was accepted")
 			}
 		})
 	}
-	if err := validateResponseRules(nil); err != nil {
+	if _, err := validateRules(nil); err != nil {
 		t.Fatalf("no rules must be valid, got %v", err)
 	}
-	if err := validateResponseRules([]ResponseRule{{Field: ruleFieldHeader, Name: "User-Agent", Mode: ruleModeRegex, Value: `(?i)sqlmap`, Status: 403, Type: "text/plain"}}); err != nil {
+	if _, err := validateRules([]ResponseRule{{Field: ruleFieldHeader, Name: "User-Agent", Mode: ruleModeRegex, Value: `(?i)sqlmap`, Status: 403, Type: "text/plain"}}); err != nil {
 		t.Fatalf("a well-formed rule was refused: %v", err)
 	}
 	tooMany := make([]ResponseRule, maxResponseRules+1)
 	for i := range tooMany {
 		tooMany[i] = ResponseRule{Field: ruleFieldPath, Mode: ruleModeContains, Value: "/x"}
 	}
-	if err := validateResponseRules(tooMany); err == nil {
+	if _, err := validateRules(tooMany); err == nil {
 		t.Fatal("more rules than the cap were accepted")
+	}
+}
+
+// A 3xx rule answers like any other, and it is the Location header that makes
+// the redirect a redirect, so the rule carries one and the reply sends it.
+func TestARedirectRuleAnswersWithItsLocation(t *testing.T) {
+	rules, err := validateRules([]ResponseRule{{
+		Field: ruleFieldPath, Mode: ruleModeEquals, Value: "/go",
+		Status: 302, Type: "text/plain", Location: "https://example.com/next",
+	}})
+	if err != nil {
+		t.Fatalf("a redirect rule with a location was refused: %v", err)
+	}
+	if rules[0].Location != "https://example.com/next" {
+		t.Fatalf("location = %q, want it kept", rules[0].Location)
+	}
+
+	reply, matched := captureResponseSnapshotFromRule(rules[0], true)
+	if !matched {
+		t.Fatal("a matched rule reported no match")
+	}
+	if reply.StatusCode != 302 {
+		t.Fatalf("status = %d, want 302", reply.StatusCode)
+	}
+	var location string
+	for _, header := range reply.Headers {
+		if strings.EqualFold(header.Name, "Location") {
+			location = header.Value
+		}
+	}
+	if location != "https://example.com/next" {
+		t.Fatalf("Location header = %q, want the rule's location", location)
+	}
+
+	// A rule that is not a redirect has nowhere to send the client, so a
+	// location left in the form is dropped rather than stored and ignored.
+	plain, err := validateRules([]ResponseRule{{
+		Field: ruleFieldPath, Mode: ruleModeEquals, Value: "/go",
+		Status: 200, Type: "text/plain", Location: "https://example.com/next",
+	}})
+	if err != nil {
+		t.Fatalf("a 200 rule with a location was refused: %v", err)
+	}
+	if plain[0].Location != "" {
+		t.Fatalf("a 200 rule kept location %q", plain[0].Location)
+	}
+	if reply, _ := captureResponseSnapshotFromRule(plain[0], true); len(reply.Headers) != 1 {
+		t.Fatalf("a 200 rule sent %d headers, want the content type alone", len(reply.Headers))
+	}
+}
+
+// A redirect with nowhere to go is a broken answer, so it is refused at save
+// time rather than saved and served empty.
+func TestARedirectRuleIsRefusedWithoutALocation(t *testing.T) {
+	_, err := validateRules([]ResponseRule{{
+		Field: ruleFieldPath, Mode: ruleModeEquals, Value: "/go", Status: 301, Type: "text/plain",
+	}})
+	if err == nil {
+		t.Fatal("a 3xx rule with no location was accepted")
+	}
+	if _, err := validateRules([]ResponseRule{{
+		Field: ruleFieldPath, Mode: ruleModeEquals, Value: "/go", Status: 302,
+		Type: "text/plain", Location: "next",
+	}}); err == nil {
+		t.Fatal("a relative location was accepted")
+	}
+	if _, err := validateRules([]ResponseRule{{
+		Field: ruleFieldPath, Mode: ruleModeEquals, Value: "/go", Status: 302,
+		Type: "text/plain", Location: "/at/chan-long",
+	}}); err == nil {
+		t.Fatal("a redirect to the same webhook was accepted")
 	}
 }
 

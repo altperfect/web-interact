@@ -20,7 +20,7 @@
       :copied-target="copiedTarget"
       :deleting-request-id="deletingRequestId"
       :highlighted-webhook-slugs="highlightedWebhookSlugs"
-      :chains="chainMarks"
+      :threads="chainThreads"
       @create-webhook="createWebhook"
       @open-telegram-modal="openTelegramModal"
       @copy="copy"
@@ -181,7 +181,7 @@
 
         <div v-if="selectedDns.note" class="headers-list">
           <div class="section-label">Note</div>
-          <p class="dns-note">{{ selectedDns.note }}</p>
+          <p class="dns-note dns-note-written">{{ selectedDns.note }}</p>
         </div>
 
         <section class="response-viewer" aria-label="Response sent to client">
@@ -530,9 +530,10 @@ import {
   newResponseRule,
   responseRuleFromApi,
   responseRuleToApi,
+  isRedirectStatus,
   splitDuration
 } from '../utils/responseRules'
-import { chainFor, chainIndex } from '../utils/interactionChains'
+import { chainFor, chainRuns } from '../utils/interactionChains'
 import {
   displayWebhookName,
   formatBytes,
@@ -607,8 +608,8 @@ const visibleRequests = computed(() => {
 })
 
 // Chains are read off the rows on screen, so a thread never points at a row the
-// transport switch is hiding. Keyed by id for the rail's class bindings.
-const chainMarks = computed(() => Object.fromEntries(chainIndex(visibleRequests.value)))
+// transport switch is hiding. The rail draws one line per chain from these runs.
+const chainThreads = computed(() => chainRuns(visibleRequests.value))
 const selectedChain = computed(() => chainFor(visibleRequests.value, selectedRequest.value?.id))
 
 function toggleKind(kind) {
@@ -1231,11 +1232,6 @@ function nextResponseRuleId() {
 function nextResponseHeaderId() {
   responseHeaderId += 1
   return responseHeaderId
-}
-
-function isRedirectStatus(value) {
-  const status = Number(value)
-  return status >= 300 && status <= 399
 }
 
 async function selectWebhook(slug) {
