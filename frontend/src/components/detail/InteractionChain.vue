@@ -1,7 +1,12 @@
 <template>
-  <div v-if="chain.length > 1" class="chain-block">
-    <div class="section-label">Interaction chain</div>
-    <p class="chain-sub">{{ chain.length }} events</p>
+  <details v-if="chain.length > 1" class="data-disclosure chain-block">
+    <summary>
+      <span class="section-label body-section-label">Interaction chain</span>
+      <span class="disclosure-actions">
+        <span>{{ chain.length }} events</span>
+        <ChevronDown class="disclosure-chevron" :size="15" :stroke-width="1.8" aria-hidden="true" />
+      </span>
+    </summary>
     <ol class="chain-rows">
       <li v-for="item in chain" :key="item.id">
         <button
@@ -17,10 +22,11 @@
         </button>
       </li>
     </ol>
-  </div>
+  </details>
 </template>
 
 <script setup>
+import { ChevronDown } from '@lucide/vue'
 import { formatRequestPath, formatTime } from '../../utils/formatters'
 
 const props = defineProps({

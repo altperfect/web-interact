@@ -16,6 +16,7 @@
       :request-count-label="requestCountLabel"
       :selected-auto-switch="selectedAutoSwitch"
       :selected-sound-enabled="selectedSoundEnabled"
+      :selected-chains-enabled="selectedChainsEnabled"
       :selected-share-url="selectedShareUrl"
       :copied-target="copiedTarget"
       :deleting-request-id="deletingRequestId"
@@ -27,6 +28,7 @@
       @toggle-action-menu="toggleActionMenu"
       @toggle-auto-switch="toggleAutoSwitch"
       @toggle-sound-notifications="toggleSoundNotifications"
+      @toggle-interaction-chains="toggleInteractionChains"
       @toggle-webhook-telegram="toggleWebhookTelegram"
       @open-response-modal="openResponseModal"
       @open-rename-modal="openRenameModal"
@@ -533,7 +535,7 @@ import {
   isRedirectStatus,
   splitDuration
 } from '../utils/responseRules'
-import { chainFor, chainRuns } from '../utils/interactionChains'
+import { chainFor, chainRuns, interactionChainsEnabled } from '../utils/interactionChains'
 import {
   displayWebhookName,
   formatBytes,
@@ -564,6 +566,7 @@ import { loadStoredPrefs, loadStoredValue, saveStoredPrefs, saveStoredValue } fr
 
 const autoSwitchStorageKey = 'webhook-auto-switch'
 const soundStorageKey = 'webhook-sound-alerts'
+const chainsStorageKey = 'webhook-interaction-chains'
 const selectedWebhookStorageKey = 'webhook-selected-slug'
 const pageTitleBase = 'Webhook Console'
 const maxWebhookNameSymbols = 80
@@ -607,10 +610,15 @@ const visibleRequests = computed(() => {
   return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 })
 
+// A webhook shows chains only once its toggle says so; until then neither the
+// rail's thread nor the detail pane's block exists.
+const selectedChainsEnabled = computed(() => interactionChainsEnabled(chainPrefs.value, selectedSlug.value))
 // Chains are read off the rows on screen, so a thread never points at a row the
 // transport switch is hiding. The rail draws one line per chain from these runs.
-const chainThreads = computed(() => chainRuns(visibleRequests.value))
-const selectedChain = computed(() => chainFor(visibleRequests.value, selectedRequest.value?.id))
+const chainThreads = computed(() => (selectedChainsEnabled.value ? chainRuns(visibleRequests.value) : []))
+const selectedChain = computed(() => (
+  selectedChainsEnabled.value ? chainFor(visibleRequests.value, selectedRequest.value?.id) : []
+))
 
 function toggleKind(kind) {
   if (!(kind in kinds.value)) return
@@ -673,6 +681,7 @@ const searchLoading = ref(false)
 const searchCurrentOnly = ref(false)
 const autoSwitchPrefs = ref(loadAutoSwitchPrefs())
 const soundPrefs = ref(loadSoundPrefs())
+const chainPrefs = ref(loadChainPrefs())
 const highlightedWebhookSlugs = ref([])
 const deletingRequestId = ref('')
 const renameModalOpen = ref(false)
@@ -1667,6 +1676,15 @@ function isSoundEnabled(slug) {
   return soundPrefs.value[slug] === true
 }
 
+function toggleInteractionChains() {
+  if (!selectedSlug.value) return
+  chainPrefs.value = {
+    ...chainPrefs.value,
+    [selectedSlug.value]: !selectedChainsEnabled.value
+  }
+  saveChainPrefs(chainPrefs.value)
+}
+
 function flagWebhookHighlight(slug) {
   if (highlightedWebhookSlugs.value.includes(slug)) return
   highlightedWebhookSlugs.value = [...highlightedWebhookSlugs.value, slug]
@@ -1840,6 +1858,10 @@ function loadSoundPrefs() {
   return loadStoredPrefs(soundStorageKey)
 }
 
+function loadChainPrefs() {
+  return loadStoredPrefs(chainsStorageKey)
+}
+
 function resolveOwnedInitialSlug() {
   if (initialRoute.slug) return initialRoute.slug
   const storedSlug = loadSelectedWebhookSlug()
@@ -1874,6 +1896,10 @@ function saveAutoSwitchPrefs(value) {
 
 function saveSoundPrefs(value) {
   saveStoredPrefs(soundStorageKey, value)
+}
+
+function saveChainPrefs(value) {
+  saveStoredPrefs(chainsStorageKey, value)
 }
 
 </script>

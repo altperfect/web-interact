@@ -53,6 +53,10 @@
                 <Settings2 :size="15" :stroke-width="1.8" aria-hidden="true" />
                 <span class="menu-label">Response settings</span>
               </button>
+              <button type="button" @click="$emit('toggle-interaction-chains')">
+                <Link2 :size="15" :stroke-width="1.8" aria-hidden="true" />
+                <span class="menu-label">{{ selectedChainsEnabled ? 'Interaction chains enabled' : 'Interaction chains disabled' }}</span>
+              </button>
               <button type="button" @click="$emit('open-rename-modal')">
                 <Pencil :size="15" :stroke-width="1.8" aria-hidden="true" />
                 <span class="menu-label">Rename webhook</span>
@@ -291,6 +295,7 @@ defineProps({
   requestCountLabel: { type: String, default: '' },
   selectedAutoSwitch: { type: Boolean, default: true },
   selectedSoundEnabled: { type: Boolean, default: false },
+  selectedChainsEnabled: { type: Boolean, default: false },
   selectedShareUrl: { type: String, default: '' },
   copiedTarget: { type: String, default: '' },
   deletingRequestId: { type: String, default: '' },
@@ -308,6 +313,7 @@ defineEmits([
   'toggle-action-menu',
   'toggle-auto-switch',
   'toggle-sound-notifications',
+  'toggle-interaction-chains',
   'toggle-webhook-telegram',
   'open-response-modal',
   'open-rename-modal',

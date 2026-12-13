@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChains, chainFor, chainRuns, CHAIN_WINDOW_MS } from './interactionChains.js'
+import { buildChains, chainFor, chainRuns, interactionChainsEnabled, CHAIN_WINDOW_MS } from './interactionChains.js'
 
 // One address, two lookups and the request that carries what they named: the
 // three events are one interaction, so they read as one chain.
@@ -16,6 +16,14 @@ function feed() {
 
 test('events from one address inside the window form one chain, oldest first', () => {
   const chains = buildChains(feed())
+  assert.equal(chains.length, 1)
+  assert.deepEqual(chains[0].map((item) => item.id), ['dns-1', 'dns-2', 'http-1'])
+})
+
+// The rail hands rows over newest first, so reading them as a chain means
+// putting them back in the order they happened.
+test('a newest-first feed still reads oldest first', () => {
+  const chains = buildChains(feed().reverse())
   assert.equal(chains.length, 1)
   assert.deepEqual(chains[0].map((item) => item.id), ['dns-1', 'dns-2', 'http-1'])
 })
@@ -54,6 +62,16 @@ test('a gap wider than the window breaks the chain', () => {
   assert.deepEqual(chains.map((chain) => chain.map((item) => item.id)), [['a', 'b']])
 })
 
+// The window includes its own edge: an event one window later is still the
+// same visit, not the start of a new one.
+test('an event exactly one window later continues the chain', () => {
+  const chains = buildChains([
+    { id: 'a', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(0) },
+    { id: 'b', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(60) }
+  ], { windowMs: 60_000 })
+  assert.deepEqual(chains.map((chain) => chain.map((item) => item.id)), [['a', 'b']])
+})
+
 test('the window is measured from the previous event, so a slow drip still chains', () => {
   const chains = buildChains([
     { id: 'a', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(0) },
@@ -78,6 +96,20 @@ test('an event with no timestamp is never chained', () => {
     { id: 'y', protocol: 'http', remoteIp: '203.0.113.7', createdAt: '' }
   ])
   assert.deepEqual(chains, [])
+})
+
+// A feed can hold a hole while a page is loading; a missing row is skipped, not
+// a crash.
+test('a missing row is skipped', () => {
+  assert.deepEqual(buildChains([null, undefined]), [])
+})
+
+test('chains stay off until a webhook turns them on', () => {
+  assert.equal(interactionChainsEnabled(undefined, 'hook'), false)
+  assert.equal(interactionChainsEnabled({}, 'hook'), false)
+  assert.equal(interactionChainsEnabled({ hook: false }, 'hook'), false)
+  assert.equal(interactionChainsEnabled({ hook: true }, 'other'), false)
+  assert.equal(interactionChainsEnabled({ hook: true }, 'hook'), true)
 })
 
 test('chainFor returns the chain holding the named event, and nothing for a stranger', () => {
@@ -124,6 +156,14 @@ test('the whole visit is one chain: every lookup and every call in it', () => {
   ])
   assert.equal(chains.length, 1)
   assert.deepEqual(chains[0].map((item) => item.id), ['dns-a', 'http-1', 'dns-aaaa', 'http-2'])
+})
+
+test('a call exactly one lookup window after the lookup still joins it', () => {
+  const chains = buildChains([
+    { id: 'dns-1', protocol: 'dns', remoteIp: '1.1.1.1', createdAt: at(10) },
+    { id: 'http-1', protocol: 'http', remoteIp: '203.0.113.7', createdAt: at(20) }
+  ], { lookupWindowMs: 10_000 })
+  assert.deepEqual(chains.map((chain) => chain.map((item) => item.id)), [['dns-1', 'http-1']])
 })
 
 test('a call long after the lookup is not the call it announced', () => {

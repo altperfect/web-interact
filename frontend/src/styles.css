@@ -436,6 +436,9 @@ h2 {
    and the bottom of its hover highlight on every platform. */
 .action-menu button > .menu-label {
   text-box: trim-both cap alphabetic;
+  /* A menu item is a sentence, not a paragraph: the widest label sets the menu
+     width rather than wrapping to two lines and reading as two items. */
+  white-space: nowrap;
 }
 
 .selector-menu {
@@ -2622,10 +2625,8 @@ button:disabled {
   margin: 0 0 22px;
 }
 
-.chain-sub {
-  margin: 4px 0 8px;
-  font-size: 12px;
-  color: var(--muted);
+.chain-block[open] .chain-rows {
+  padding-bottom: 10px;
 }
 
 .chain-rows {

@@ -33,37 +33,51 @@ function byTime(interactions) {
 
 // An event with no address cannot be attributed to a caller, so it never joins
 // a chain: guessing would draw a thread between two strangers.
+//
+// The chain an event continues: the last one seen from its own address while
+// that is still warm, otherwise the lookup that just announced it, which came
+// from the resolver rather than from the caller. Null starts a new chain.
+function continuingChain(item, at, state) {
+  const open = state.openByAddress.get(item.remoteIp || '')
+  if (open && at - open.at <= state.windowMs) return open
+  if (state.announced && at - state.announced.at <= state.lookupWindowMs) return state.announced
+  return null
+}
+
 export function buildChains(interactions, options = {}) {
-  const windowMs = options.windowMs ?? CHAIN_WINDOW_MS
-  const lookupWindowMs = options.lookupWindowMs ?? LOOKUP_WINDOW_MS
-  const openByAddress = new Map()
-  let announced = null
+  const state = {
+    windowMs: options.windowMs ?? CHAIN_WINDOW_MS,
+    lookupWindowMs: options.lookupWindowMs ?? LOOKUP_WINDOW_MS,
+    openByAddress: new Map(),
+    announced: null
+  }
   const chains = []
 
   for (const { item, at } of byTime(interactions)) {
     const address = item.remoteIp || ''
     if (!address) continue
 
-    let open = openByAddress.get(address)
-    if (open && at - open.at > windowMs) open = null
-
-    // No traffic from this address lately: the call may still belong to the
-    // lookup that announced it, which came from the resolver instead.
-    if (!open && announced && at - announced.at <= lookupWindowMs) open = announced
-
-    if (open) {
-      open.chain.push(item)
-      open.at = at
+    let chain = continuingChain(item, at, state)
+    if (chain) {
+      chain.events.push(item)
+      chain.at = at
     } else {
-      open = { chain: [item], at }
-      chains.push(open.chain)
+      chain = { events: [item], at }
+      chains.push(chain)
     }
-    openByAddress.set(address, open)
-    announced = item.protocol === 'dns' ? open : null
+    state.openByAddress.set(address, chain)
+    state.announced = item.protocol === 'dns' ? chain : null
   }
 
   // A chain of one is just a row. Only real sequences earn the thread.
-  return chains.filter((chain) => chain.length > 1)
+  return chains.map((chain) => chain.events).filter((events) => events.length > 1)
+}
+
+// Whether this webhook shows interaction chains. Chains are a reading aid, not
+// data, so a webhook opts in once and the choice is remembered per webhook;
+// until it does, the rail and the detail pane stay as they were.
+export function interactionChainsEnabled(prefs, slug) {
+  return prefs?.[slug] === true
 }
 
 // The chain the given event belongs to, oldest first, or an empty list when it
