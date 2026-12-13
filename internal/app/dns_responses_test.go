@@ -169,3 +169,33 @@ func TestValidDNSHostname(t *testing.T) {
 		}
 	}
 }
+
+// A type the answering engine does not support must be refused, not passed
+// through unchecked: an unvalidated value is a malformed reply, not an empty
+// one.
+func TestUnanswerableTypeIsRefused(t *testing.T) {
+	if err := validateDNSResponseValue("SRV", "10 5 5060 sip.example.com"); err == nil {
+		t.Fatal("an unanswerable type must not pass value validation")
+	}
+}
+
+// Every type the table accepts needs a rule its values are checked against, so
+// adding a type to the table is also adding its validation.
+func TestEveryAnswerableTypeHasAValueRule(t *testing.T) {
+	bad := map[string]string{
+		"A":     "not-an-address",
+		"AAAA":  "not-an-address",
+		"CNAME": "not a host",
+		"NS":    "not a host",
+		"TXT":   strings.Repeat("x", 256),
+	}
+	for qtype := range dnsResponseTypes {
+		value, ok := bad[qtype]
+		if !ok {
+			t.Fatalf("type %s has no bad-value fixture; add one before it ships", qtype)
+		}
+		if err := validateDNSResponseValue(qtype, value); err == nil {
+			t.Errorf("%s accepted %q", qtype, value)
+		}
+	}
+}

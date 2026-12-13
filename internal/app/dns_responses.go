@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 )
 
@@ -26,21 +27,33 @@ const (
 	dnsTTLDefault   = 60
 )
 
-// The answering engine in dnsoob supports exactly these types. Keeping the
-// list closed means an operator cannot publish a record the resolver would
-// silently drop.
-var dnsResponseTypes = map[string]bool{
-	"A":     true,
-	"AAAA":  true,
-	"CNAME": true,
-	"TXT":   true,
-	"NS":    true,
+// The answering engine in dnsoob supports exactly these types, and this table
+// carries the rule each type's values must satisfy. Membership and validation
+// come from one place, so a type cannot become answerable without being
+// checked, and an unsupported one cannot pass through unexamined.
+var dnsResponseTypes = map[string]func(string) error{
+	"A":     ipv4Problem,
+	"AAAA":  ipv6Problem,
+	"CNAME": hostnameProblem,
+	"NS":    hostnameProblem,
+	"TXT":   txtProblem,
 }
 
 var dnsResponseStrategies = map[string]bool{
 	"all":         true,
 	"round-robin": true,
 	"rebind":      true,
+}
+
+// dnsResponseTypeList names the answerable types for the operator, in a stable
+// order, so the message cannot drift from the table above.
+func dnsResponseTypeList() string {
+	names := make([]string, 0, len(dnsResponseTypes))
+	for qtype := range dnsResponseTypes {
+		names = append(names, qtype)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // normalizeDNSResponses validates a submitted rule set and returns it in the
@@ -106,8 +119,8 @@ func normalizeDNSResponseType(raw string) (string, error) {
 	if qtype == "" {
 		return "", errors.New("a response needs a record type")
 	}
-	if !dnsResponseTypes[qtype] {
-		return "", fmt.Errorf("%s records are not answerable; use A, AAAA, CNAME, TXT or NS", qtype)
+	if _, ok := dnsResponseTypes[qtype]; !ok {
+		return "", fmt.Errorf("%s records are not answerable; use %s", qtype, dnsResponseTypeList())
 	}
 	return qtype, nil
 }
@@ -208,17 +221,11 @@ func normalizeDNSResponseValues(qtype string, raw []string) ([]string, error) {
 }
 
 func validateDNSResponseValue(qtype string, v string) error {
-	switch qtype {
-	case "A":
-		return ipv4Problem(v)
-	case "AAAA":
-		return ipv6Problem(v)
-	case "CNAME", "NS":
-		return hostnameProblem(v)
-	case "TXT":
-		return txtProblem(v)
+	check, ok := dnsResponseTypes[qtype]
+	if !ok {
+		return fmt.Errorf("%s records are not answerable", qtype)
 	}
-	return nil
+	return check(v)
 }
 
 func ipv4Problem(v string) error {
