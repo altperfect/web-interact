@@ -150,7 +150,7 @@
               class="small-action icon-only"
               type="button"
               title="Add an answer rule. Each rule answers one name and one record type for this channel."
-              :disabled="dnsRows.length >= dnsLimit"
+              :disabled="dnsRows.length >= DNS_RESPONSE_LIMIT"
               @click="$emit('add-rule')"
             >
               <Plus :size="15" :stroke-width="1.8" aria-hidden="true" />
@@ -227,7 +227,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
-import { DNS_RESPONSE_STRATEGIES, DNS_RESPONSE_TYPES, DNS_TTL_MAX, strategyAllowed } from '../../utils/dnsResponses'
+import { DNS_RESPONSE_LIMIT, DNS_RESPONSE_STRATEGIES, DNS_RESPONSE_TYPES, DNS_TTL_MAX, strategyAllowed } from '../../utils/dnsResponses'
 import { responseGuide } from '../../utils/responseHelp'
 
 const panes = [
@@ -258,8 +258,7 @@ const props = defineProps({
   saving: { type: Boolean, default: false },
   pane: { type: String, default: 'http' },
   dnsRows: { type: Array, default: () => [] },
-  dnsLoading: { type: Boolean, default: false },
-  dnsLimit: { type: Number, default: 20 }
+  dnsLoading: { type: Boolean, default: false }
 })
 
 defineEmits(['close', 'save', 'add-header', 'remove-header', 'switch-pane', 'add-rule', 'remove-rule'])

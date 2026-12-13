@@ -449,7 +449,6 @@
       :pane="responsePane"
       :dns-rows="dnsRows"
       :dns-loading="dnsLoading"
-      :dns-limit="DNS_RESPONSE_LIMIT"
       @close="closeResponseModal"
       @save="saveResponseSettings"
       @add-header="addResponseHeader"
