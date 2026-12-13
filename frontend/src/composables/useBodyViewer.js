@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { nameEquals } from '../utils/requestFormatting'
+import { bodyFormat, isHTMLContent, isJSONContent, isXMLContent } from '../utils/bodyView'
 
 export function useBodyViewer(selectedRequest) {
   const enhancedBodyView = ref(true)
@@ -99,21 +100,6 @@ function detectBodyView(request, hasBody, defaultBodyView) {
 function requestContentType(request) {
   const entry = Object.entries(request?.headers || {}).find(([name]) => nameEquals(name, 'Content-Type'))
   return entry?.[1]?.[0] || ''
-}
-
-function isJSONContent(contentType, trimmed) {
-  const type = contentType.toLowerCase()
-  return type.includes('/json') || type.includes('+json') || trimmed.startsWith('{') || trimmed.startsWith('[')
-}
-
-function isHTMLContent(contentType, trimmed) {
-  const type = contentType.toLowerCase()
-  return type.includes('text/html') || /^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)
-}
-
-function isXMLContent(contentType, trimmed) {
-  const type = contentType.toLowerCase()
-  return type.includes('/xml') || type.includes('+xml') || /^<\?xml[\s>]/i.test(trimmed)
 }
 
 function sniffImageType(base64) {
@@ -273,9 +259,14 @@ function parseContentDisposition(value) {
 
 function multipartPartText(value, sourceIsBinary, contentType) {
   const text = sourceIsBinary ? decodeBinaryString(value) : value
-  if (isJSONContent(contentType, text.trim())) return prettyJSON(text) || text
-  if (isHTMLContent(contentType, text.trim())) return prettyMarkup(text, 'html') || text
-  if (isXMLContent(contentType, text.trim())) return prettyMarkup(text, 'xml') || text
+  switch (bodyFormat(contentType, text)) {
+    case 'json':
+      return prettyJSON(text) || text
+    case 'html':
+      return prettyMarkup(text, 'html') || text
+    case 'xml':
+      return prettyMarkup(text, 'xml') || text
+  }
   return text
 }
 
