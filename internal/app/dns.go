@@ -217,7 +217,7 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if webhook.TelegramEnabled && row.Inserted {
-		a.notifyTelegramDNSAsync(webhook, row.Query, a.requestHostURL(r), a.dnsDetailURL(r, webhook, row.Query))
+		a.notifyTelegramDNSAsync(webhook, row.Query, a.dnsDetailURL(r, webhook, row.Query))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -231,7 +231,7 @@ func (a *App) captureSlugFor(r *http.Request) (string, bool) {
 	return captureSlug(r.URL.Path)
 }
 
-// dnsDetailURL and requestHostURL keep links on the console host even when the
+// dnsDetailURL keeps the notification link on the console host even when the
 // interaction arrived on a capture host.
 func (a *App) dnsDetailURL(r *http.Request, webhook Webhook, q DNSQuery) string {
 	return fmt.Sprintf("%s/at/%s/%s", a.consoleBaseURL(r), webhook.Slug, q.PublicID)
@@ -242,8 +242,4 @@ func (a *App) consoleBaseURL(r *http.Request) string {
 		return a.cfg.PublicBaseURL
 	}
 	return a.baseURL(r)
-}
-
-func (a *App) requestHostURL(r *http.Request) string {
-	return a.consoleBaseURL(r)
 }

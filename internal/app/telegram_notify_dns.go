@@ -11,7 +11,7 @@ import (
 // shape (meta lines, monospace body, detail link), with a dig-style body
 // instead of a raw HTTP request.
 
-func (a *App) notifyTelegramDNSAsync(webhook Webhook, q DNSQuery, host string, detailURL string) {
+func (a *App) notifyTelegramDNSAsync(webhook Webhook, q DNSQuery, detailURL string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -24,14 +24,14 @@ func (a *App) notifyTelegramDNSAsync(webhook Webhook, q DNSQuery, host string, d
 			return
 		}
 
-		message := buildTelegramDNSMessage(webhook, q, host, detailURL, a.clientLocation(ctx, q.RemoteIP))
+		message := buildTelegramDNSMessage(webhook, q, detailURL, a.clientLocation(ctx, q.RemoteIP))
 		if err := sendTelegramMessage(settings, message); err != nil {
 			logNotificationError("send telegram notification", err)
 		}
 	}()
 }
 
-func buildTelegramDNSMessage(webhook Webhook, q DNSQuery, host string, detailURL string, loc *ClientLocation) string {
+func buildTelegramDNSMessage(webhook Webhook, q DNSQuery, detailURL string, loc *ClientLocation) string {
 	meta := telegramMetaLines(protocolDNS, webhook, q.RemoteIP, q.CreatedAt, loc, dnsPayloadLabel(q, webhook), detailURL)
 	body := sanitizeTelegramCodeBlock(formatDNSNotification(q))
 	return meta + "\n\n```dns\n" + body + "\n```"

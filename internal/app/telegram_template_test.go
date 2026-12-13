@@ -110,7 +110,6 @@ func TestBuildTelegramDNSMessageUsesTheSameHead(t *testing.T) {
 	msg := buildTelegramDNSMessage(
 		Webhook{Name: "Beacon", Slug: "silent-beacon-xa"},
 		q,
-		"silent-beacon-xa.oob.altperfect.com",
 		"https://webhooks.altperfect.com/at/silent-beacon-xa/abc",
 		nil,
 	)
@@ -133,7 +132,7 @@ func TestBuildTelegramDNSMessageUsesTheSameHead(t *testing.T) {
 
 func TestBuildTelegramDNSMessageOmitsAPayloadOutsideTheChannel(t *testing.T) {
 	q := DNSQuery{QName: "oob.altperfect.com.", QType: "SOA", RemoteIP: "1.2.3.4", CreatedAt: time.Unix(0, 0)}
-	msg := buildTelegramDNSMessage(Webhook{Slug: "silent-beacon-xa"}, q, "", "", nil)
+	msg := buildTelegramDNSMessage(Webhook{Slug: "silent-beacon-xa"}, q, "", nil)
 	if strings.Contains(msg, "Payload") {
 		t.Fatalf("a name outside the channel has no payload:\n%s", msg)
 	}
