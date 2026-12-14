@@ -25,13 +25,17 @@ type App struct {
 	cfg   Config
 	store *Store
 	geo   *geoResolver
+	live  *liveHub
 }
 
 const maxWebhookNameRunes = 80
 const maxRequestNoteRunes = 200
 
 func New(cfg Config, store *Store) *App {
-	return &App{cfg: cfg, store: store, geo: newGeoResolver(fetchGeoBody)}
+	if cfg.LiveHeartbeat <= 0 {
+		cfg.LiveHeartbeat = liveHeartbeat
+	}
+	return &App{cfg: cfg, store: store, geo: newGeoResolver(fetchGeoBody), live: newLiveHub()}
 }
 
 func (a *App) RunCleanup(ctx context.Context) {
@@ -172,6 +176,12 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleOwnerAPI(w, r, parts[2:])
 	case "dns":
 		a.handleDNSRules(w, r)
+	case "stream":
+		owner, _, ok := a.ensureOwner(w, r)
+		if !ok {
+			return
+		}
+		a.handleLiveStream(w, r, owner.ID, "")
 	case "share":
 		a.handleShareAPI(w, r, parts[2:])
 	default:
@@ -720,6 +730,10 @@ func (a *App) handleShareAPI(w http.ResponseWriter, r *http.Request, parts []str
 	if !ok {
 		return
 	}
+	if len(parts) == 2 && parts[1] == "stream" {
+		a.handleLiveStream(w, r, webhook.OwnerID, webhook.Slug)
+		return
+	}
 	if len(parts) == 1 {
 		requests, err := a.store.ListRequests(r.Context(), webhook.ID, limitFromRequest(r))
 		if err != nil {
@@ -838,6 +852,7 @@ func (a *App) handleCapture(w http.ResponseWriter, r *http.Request) {
 			ResponseBody:       response.Body,
 		})
 		if err == nil {
+			a.publishCapture(webhook, "http", httpInteraction(request))
 			go a.recordRequestNetwork(r.Context(), request.ID, request.RemoteIP)
 			if webhook.TelegramEnabled {
 				a.notifyTelegramAsync(webhook, request, r.Host, a.requestDetailURL(r, webhook, request))

@@ -215,6 +215,9 @@ func (a *App) handleDNSIngest(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	if row.Inserted {
+		a.publishCapture(webhook, "dns", dnsInteraction(row.Query))
+	}
 	go a.recordDNSQueryNetwork(r.Context(), row.Query.ID, row.Query.RemoteIP)
 
 	if webhook.TelegramEnabled && row.Inserted {

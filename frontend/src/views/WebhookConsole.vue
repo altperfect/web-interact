@@ -721,7 +721,11 @@ const telegramTesting = ref(false)
 const initialRoute = parseRoute()
 const shareMode = initialRoute.mode === 'share'
 const shareToken = initialRoute.shareToken
-let pollTimer = null
+// The console listens instead of asking: one stream carries every capture for
+// this owner, both protocols, so a callback appears as it is stored.
+let liveSource = null
+let liveRefreshTimer = null
+let liveDropped = false
 let searchTimer = null
 let searchAbortController = null
 let audioContext = null
@@ -895,7 +899,7 @@ onMounted(async () => {
     } else {
       await loadOwned()
     }
-    startPolling()
+    startLiveStream()
     window.addEventListener('click', closeMenus)
   } catch (err) {
     error.value = err.message
@@ -905,7 +909,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  if (pollTimer) window.clearInterval(pollTimer)
+  stopLiveStream()
   if (searchTimer) window.clearTimeout(searchTimer)
   abortSearch()
   window.removeEventListener('click', closeMenus)
@@ -1600,12 +1604,58 @@ function replaceRequestRoute(request) {
   }))
 }
 
-function startPolling() {
-  if (pollTimer) window.clearInterval(pollTimer)
-  pollTimer = window.setInterval(() => {
-    if (selectedWebhook.value) loadRequests()
-    if (!shareMode) loadWebhookSummaries()
-  }, 3000)
+function liveStreamURL() {
+  if (!shareMode) return '/api/stream'
+  const slug = selectedWebhook.value?.slug || initialRoute.slug
+  return `/api/share/${slug}/stream?id=${encodeURIComponent(shareToken)}`
+}
+
+function startLiveStream() {
+  stopLiveStream()
+  if (typeof window.EventSource !== 'function') {
+    // A browser without EventSource still gets a console, just a slower one.
+    liveRefreshTimer = window.setInterval(refreshFromStream, 3000)
+    return
+  }
+  const source = new window.EventSource(liveStreamURL())
+  source.addEventListener('capture', () => scheduleLiveRefresh())
+  source.addEventListener('open', () => {
+    // A reconnect can have missed captures: one refresh closes the gap, and
+    // the first open is the load the page just did, so it is skipped.
+    if (liveDropped) refreshFromStream()
+    liveDropped = false
+  })
+  source.addEventListener('error', () => {
+    liveDropped = true
+  })
+  liveSource = source
+}
+
+function stopLiveStream() {
+  if (liveSource) {
+    liveSource.close()
+    liveSource = null
+  }
+  if (liveRefreshTimer) {
+    window.clearInterval(liveRefreshTimer)
+    window.clearTimeout(liveRefreshTimer)
+    liveRefreshTimer = null
+  }
+}
+
+// A burst of captures is one refresh: the list is what the console shows, and
+// reading it once per burst is both cheaper and steadier than once per event.
+function scheduleLiveRefresh() {
+  if (liveRefreshTimer) window.clearTimeout(liveRefreshTimer)
+  liveRefreshTimer = window.setTimeout(() => {
+    liveRefreshTimer = null
+    refreshFromStream()
+  }, 150)
+}
+
+function refreshFromStream() {
+  if (selectedWebhook.value) loadRequests()
+  if (!shareMode) loadWebhookSummaries()
 }
 
 function copyHeaderName(name) {

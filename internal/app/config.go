@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -26,6 +27,9 @@ type Config struct {
 	// endpoint. Empty zone disables both; DNSSecret must then be unset too.
 	DNSZone   string
 	DNSSecret []byte
+	// LiveHeartbeat is how often an idle stream says something so a proxy does
+	// not close it. Zero means liveHeartbeat; tests shorten it.
+	LiveHeartbeat time.Duration
 }
 
 func LoadConfig() (Config, error) {
